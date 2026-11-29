@@ -65,3 +65,21 @@ body {
   overflow: auto;
   z-index: 1;
 }
+
+.barra .play {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 150px;
+  color: #fff;
+  background: #b3261e;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.barra .play:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}

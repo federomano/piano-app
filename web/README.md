@@ -21,3 +21,7 @@ Cada cambio en `main` que toque `web/` se prueba y se publica solo en GitHub Pag
 - `src/score/contract.ts`: revisión contra el contrato de archivos. Es el validador `tools/validar_partitura.py` pasado a
   TypeScript, con los mismos mensajes. Si se cambia uno hay que cambiar el otro: los tests los comparan.
 - `src/score/read.ts`: de un archivo `.json` a una partitura, o la lista de avisos en español.
+
+## Sonido (PIA-91)
+
+El piano suena con las mismas 60 muestras del Pixel (`app/src/main/assets/piano`, licencia CC-BY 3.0 en `LICENSE-YDP.txt`). `vite.config.ts` las sirve en desarrollo y las copia a `dist/piano` al armar. Safari y los iPhone solo dejan sonar después de un toque: por eso el audio se activa al darle Play.

@@ -23,6 +23,9 @@ export async function loadMusicFont(): Promise<void> {
   document.fonts.add(face);
 }
 
+/** Hasta cuántos píxeles se puede mover el dedo y que siga siendo un toque. */
+const TAP_SLOP_PX = 6;
+
 export class ScoreView {
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -39,6 +42,13 @@ export class ScoreView {
   private lastTime = 0;
   private velocity = 0; // espacios por segundo (positivo = la partitura avanza)
   private flingFrame = 0;
+  private downX = 0;
+  private moved = false;
+
+  /** Gestos para la reproducción: al apoyar, al soltar tras arrastrar (devuelve true si siguió sonando: sin inercia) y al tocar sin mover. */
+  onGrab: (() => void) | null = null;
+  onRelease: (() => boolean) | null = null;
+  onTap: (() => void) | null = null;
 
   constructor(private readonly parent: HTMLElement) {
     this.canvas = document.createElement("canvas");
@@ -149,14 +159,18 @@ export class ScoreView {
     this.stopFling();
     this.dragging = true;
     this.lastX = e.clientX;
+    this.downX = e.clientX;
+    this.moved = false;
     this.lastTime = e.timeStamp;
     this.velocity = 0;
+    this.onGrab?.();
     this.canvas.setPointerCapture(e.pointerId);
     this.canvas.classList.add("arrastrando");
   };
 
   private onMove = (e: PointerEvent): void => {
     if (!this.dragging || !this.view) return;
+    if (Math.abs(e.clientX - this.downX) > TAP_SLOP_PX) this.moved = true;
     const dx = e.clientX - this.lastX;
     const dt = (e.timeStamp - this.lastTime) / 1000;
     this.lastX = e.clientX;
@@ -176,6 +190,11 @@ export class ScoreView {
     this.dragging = false;
     this.canvas.classList.remove("arrastrando");
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    if (!this.moved) {
+      this.onTap?.();
+      return;
+    }
+    if (this.onRelease?.()) return;
     // Si se quedó quieto antes de soltar, no hay inercia.
     const stale = e.timeStamp - this.lastTime > 80;
     if (!stale && Math.abs(this.velocity) >= MIN_FLING_SPEED) this.startFling();
@@ -201,7 +220,8 @@ export class ScoreView {
     this.flingFrame = requestAnimationFrame(step);
   }
 
-  private stopFling(): void {
+  /** Frena la inercia (por ejemplo cuando empieza a sonar y la partitura la mueve la música). */
+  stopFling(): void {
     if (this.flingFrame) cancelAnimationFrame(this.flingFrame);
     this.flingFrame = 0;
   }
