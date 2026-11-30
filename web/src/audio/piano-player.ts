@@ -151,7 +151,7 @@ export class PianoPlayer implements Sink {
         last = "(sin conexión)";
       }
     }
-    throw new Error(`No se pudo cargar ${name} ${last}.`);
+    throw new Error(`No se pudo cargar ${url} ${last}.`);
   }
 
   /** De bytes (16 bits con signo, little-endian) a un buffer de audio. */
