@@ -41,7 +41,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   raiz.append(barra, zona);
 
   const vista = new ScoreView(zona);
-  const player = new PianoPlayer(`${import.meta.env.BASE_URL}piano/`);
+  const player = new PianoPlayer(import.meta.env.BASE_URL);
   const repro = new Reproductor(vista, player);
   const refrescarBoton = (): void => {
     if (repro.error) {

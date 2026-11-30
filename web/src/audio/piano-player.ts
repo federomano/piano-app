@@ -145,8 +145,9 @@ export class PianoPlayer implements Sink {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
       try {
         const response = await fetch(url, { cache: attempt === 0 ? "default" : "reload" });
-        if (response.ok) return await response.arrayBuffer();
-        last = `(${response.status})`;
+        // Un servidor que devuelve la página de inicio en vez del archivo (200 pero HTML) también es un error.
+        if (response.ok && !(response.headers.get("content-type") ?? "").includes("text/html")) return await response.arrayBuffer();
+        last = response.ok ? "(no es un archivo de sonido)" : `(${response.status})`;
       } catch {
         last = "(sin conexión)";
       }
