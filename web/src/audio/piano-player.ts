@@ -111,7 +111,11 @@ export class PianoPlayer implements Sink {
 
   /** Carga las 61 muestras (una sola vez). [onProgress] recibe cuántas van. */
   load(onProgress?: (loaded: number, total: number) => void): Promise<void> {
-    this.loading ??= this.loadAll(onProgress);
+    // Si falla, se olvida el intento: "Reintentar" tiene que volver a pedir lo que faltó (y solo eso).
+    this.loading ??= this.loadAll(onProgress).catch((e) => {
+      this.loading = null;
+      throw e;
+    });
     return this.loading;
   }
 
@@ -124,14 +128,30 @@ export class PianoPlayer implements Sink {
       while (next < jobs.length) {
         const job = jobs[next++]!;
         const name = fileNameOf(job.note, job.loud);
-        const response = await fetch(new URL(this.baseUrl + name, document.baseURI).href);
-        if (!response.ok) throw new Error(`No se pudo cargar ${name} (${response.status}).`);
-        this.buffers.set(name, this.toBuffer(await response.arrayBuffer()));
-        this.loaded++;
+        if (this.buffers.has(name)) continue;
+        this.buffers.set(name, this.toBuffer(await this.fetchWithRetries(name)));
+        this.loaded = this.buffers.size;
         onProgress?.(this.loaded, this.total);
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
+  }
+
+  /** Pide un archivo; si falla (red o un 404 pasajero del servidor) reintenta un par de veces antes de rendirse. */
+  private async fetchWithRetries(name: string): Promise<ArrayBuffer> {
+    const url = new URL(this.baseUrl + name, document.baseURI).href;
+    let last = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+      try {
+        const response = await fetch(url, { cache: attempt === 0 ? "default" : "reload" });
+        if (response.ok) return await response.arrayBuffer();
+        last = `(${response.status})`;
+      } catch {
+        last = "(sin conexión)";
+      }
+    }
+    throw new Error(`No se pudo cargar ${name} ${last}.`);
   }
 
   /** De bytes (16 bits con signo, little-endian) a un buffer de audio. */
