@@ -1,5 +1,5 @@
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
-import { readScoreText } from "./score";
+import { readScoreBytes, readScoreText, type ReadResult } from "./score";
 import { ScoreLayout } from "./score/layout";
 import type { Score } from "./score/model";
 import { PianoPlayer } from "./audio/piano-player";
@@ -9,10 +9,20 @@ import { ScoreView, loadMusicFont } from "./ui/score-view";
 export const NOMBRE_APP = "Piano";
 
 /** Calcula el layout de un texto JSON, o devuelve los avisos en español. */
-export function prepararPartitura(texto: string): { ok: true; layout: ScoreLayout; score: Score } | { ok: false; avisos: readonly string[] } {
-  const leida = readScoreText(texto);
+export type Preparada = { ok: true; layout: ScoreLayout; score: Score } | { ok: false; avisos: readonly string[] };
+
+function preparar(leida: ReadResult): Preparada {
   if (!leida.ok) return { ok: false, avisos: leida.errors };
   return { ok: true, layout: ScoreLayout.build(leida.score), score: leida.score };
+}
+
+export function prepararPartitura(texto: string): Preparada {
+  return preparar(readScoreText(texto));
+}
+
+/** Igual, desde los bytes de un archivo abierto por el usuario. */
+export function prepararArchivo(bytes: Uint8Array): Preparada {
+  return preparar(readScoreBytes(bytes));
 }
 
 /** Arma la pantalla: una barra con el nombre y la lista de ejemplos, y debajo la partitura. */
@@ -27,10 +37,23 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const lista = document.createElement("select");
   lista.setAttribute("aria-label", "Partitura de ejemplo");
   for (const e of EJEMPLOS) lista.add(new Option(e.nombre, e.nombre));
+  const abrir = document.createElement("button");
+  abrir.type = "button";
+  abrir.className = "secundario";
+  abrir.textContent = "Abrir archivo…";
+  const entrada = document.createElement("input");
+  entrada.type = "file";
+  entrada.accept = ".json,application/json";
+  entrada.hidden = true;
+  const copiar = document.createElement("button");
+  copiar.type = "button";
+  copiar.className = "secundario";
+  copiar.textContent = "Copiar aviso";
+  copiar.hidden = true;
   const boton = document.createElement("button");
   boton.type = "button";
   boton.className = "play";
-  barra.append(titulo, boton, lista);
+  barra.append(titulo, boton, lista, abrir, copiar, entrada);
 
   const zona = document.createElement("div");
   zona.className = "zona";
@@ -70,24 +93,85 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   });
   refrescarBoton();
 
-  const mostrar = (nombre: string): void => {
-    const ejemplo = EJEMPLOS.find((e) => e.nombre === nombre) ?? EJEMPLOS[0];
-    if (!ejemplo) return;
-    lista.value = ejemplo.nombre;
-    history.replaceState(null, "", `#${ejemplo.nombre}`);
-    const r = prepararPartitura(ejemplo.texto);
+  const ARCHIVO = "\u0000archivo";
+  const mostrarResultado = (r: Preparada, nombreAviso: string): void => {
     if (r.ok) {
       aviso.hidden = true;
+      copiar.hidden = true;
       vista.setLayout(r.layout);
       repro.setScore(r.score, r.layout);
     } else {
       aviso.hidden = false;
-      aviso.textContent = `No se pudo abrir ${ejemplo.nombre}:\n${r.avisos.join("\n")}`;
+      aviso.textContent = `No se pudo abrir ${nombreAviso}:\n${r.avisos.join("\n")}`;
+      copiar.hidden = false;
       vista.setLayout(null);
       repro.setScore(null, null);
     }
   };
-  lista.addEventListener("change", () => mostrar(lista.value));
+
+  const mostrar = (nombre: string): void => {
+    const ejemplo = EJEMPLOS.find((e) => e.nombre === nombre) ?? EJEMPLOS[0];
+    if (!ejemplo) return;
+    lista.querySelector(`option[value="${ARCHIVO}"]`)?.remove();
+    lista.value = ejemplo.nombre;
+    history.replaceState(null, "", `#${ejemplo.nombre}`);
+    mostrarResultado(prepararPartitura(ejemplo.texto), ejemplo.nombre);
+  };
+
+  /** Abre un archivo elegido o arrastrado por el usuario. */
+  const abrirArchivo = async (archivo: File): Promise<void> => {
+    let r: Preparada;
+    try {
+      r = prepararArchivo(new Uint8Array(await archivo.arrayBuffer()));
+    } catch {
+      r = { ok: false, avisos: ["No se pudo leer el archivo."] };
+    }
+    // El archivo abierto aparece arriba en la lista, con su nombre.
+    lista.querySelector(`option[value="${ARCHIVO}"]`)?.remove();
+    const opcion = new Option(`📄 ${archivo.name}`, ARCHIVO);
+    lista.add(opcion, 0);
+    lista.value = ARCHIVO;
+    history.replaceState(null, "", location.pathname + location.search);
+    mostrarResultado(r, archivo.name);
+  };
+  abrir.addEventListener("click", () => entrada.click());
+  entrada.addEventListener("change", () => {
+    const f = entrada.files?.[0];
+    entrada.value = ""; // para poder abrir de nuevo el mismo archivo
+    if (f) void abrirArchivo(f);
+  });
+  copiar.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(aviso.textContent ?? "").then(
+      () => {
+        copiar.textContent = "¡Copiado!";
+        setTimeout(() => (copiar.textContent = "Copiar aviso"), 1500);
+      },
+      () => {
+        // Sin permiso para copiar: se deja el texto seleccionado.
+        getSelection()?.selectAllChildren(aviso);
+      },
+    );
+  });
+  // Arrastrar un archivo a cualquier parte de la ventana.
+  const tieneArchivos = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  window.addEventListener("dragover", (e) => {
+    if (!tieneArchivos(e)) return;
+    e.preventDefault();
+    zona.classList.add("soltar");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null) zona.classList.remove("soltar");
+  });
+  window.addEventListener("drop", (e) => {
+    if (!tieneArchivos(e)) return;
+    e.preventDefault();
+    zona.classList.remove("soltar");
+    const f = e.dataTransfer?.files[0];
+    if (f) void abrirArchivo(f);
+  });
+  lista.addEventListener("change", () => {
+    if (lista.value !== ARCHIVO) mostrar(lista.value);
+  });
 
   // La fuente de música tiene que estar cargada antes de dibujar.
   loadMusicFont()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
-import { NOMBRE_APP, prepararPartitura } from "./app";
+import { NOMBRE_APP, prepararArchivo, prepararPartitura } from "./app";
 
 describe("pantalla inicial", () => {
   it("se llama Piano", () => {
@@ -23,5 +23,22 @@ describe("pantalla inicial", () => {
     const r = prepararPartitura("{ esto no es json");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.avisos.length).toBeGreaterThan(0);
+  });
+
+  it("abre un archivo desde sus bytes, también con la marca de orden de UTF-8", () => {
+    const texto = EJEMPLOS[0]!.texto;
+    const bytes = new TextEncoder().encode(texto);
+    expect(prepararArchivo(bytes).ok).toBe(true);
+    const conMarca = new Uint8Array([0xef, 0xbb, 0xbf, ...bytes]);
+    expect(prepararArchivo(conMarca).ok).toBe(true);
+  });
+
+  it("un archivo con una clave de más o que no es texto devuelve el aviso en español", () => {
+    const roto = JSON.parse(EJEMPLOS[0]!.texto) as Record<string, unknown>;
+    roto.claveDeMas = 1;
+    const r = prepararArchivo(new TextEncoder().encode(JSON.stringify(roto)));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.avisos.join(" ")).toMatch(/claveDeMas/);
+    expect(prepararArchivo(new Uint8Array([0xff, 0xfe, 0x00])).ok).toBe(false);
   });
 });

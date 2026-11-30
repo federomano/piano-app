@@ -1,6 +1,6 @@
 /*
  * Las partituras de ejemplo de docs/ejemplos, incluidas en la web (PIA-90) para poder verlas sin abrir ningún archivo.
- * Abrir un archivo propio es otra historia (PIA-92).
+ * Abrir un archivo propio está en app.ts (PIA-92).
  */
 const archivos = import.meta.glob("../../docs/ejemplos/*.json", { query: "?raw", import: "default", eager: true }) as Record<
   string,
