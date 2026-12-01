@@ -18,6 +18,12 @@ const QUICK_FADE_SECONDS = 0.03;
 export const MAX_VOICES = 32;
 /** Hasta este nivel el sonido pasa sin tocarse; de ahí para arriba se comprime suave y nunca llega al tope. */
 export const LIMIT_KNEE = 0.6;
+/** Volumen del clic (igual que Android). */
+export const CLICK_VOLUME = 0.6;
+const CLICK_SECONDS = 0.05;
+const CLICK_DECAY = 0.009;
+const CLICK_ATTACK = 0.0008;
+const CLICK_PEAK = 0.9;
 
 /** Limitador suave: evita el recorte duro cuando suenan varias notas fuertes a la vez. */
 export function softLimit(x: number): number {
@@ -30,6 +36,8 @@ export function softLimit(x: number): number {
 
 /** Lo que el reproductor necesita para sonar (así se puede probar con uno de mentira). */
 export interface Sink {
+  /** Un clic de metrónomo a la hora [when]; el acentuado es el primero del compás. No lo apaga el silencio de las notas. */
+  click(accent: boolean, when: number): void;
   noteOn(midi: number, velocity: number, when: number): number;
   noteOff(id: number, when: number): void;
   allOff(when: number): void;
@@ -96,6 +104,36 @@ export class PianoPlayer implements Sink {
   set muted(value: boolean) {
     this.mutedNow = value;
     if (value) this.allOff(this.context.currentTime);
+  }
+
+  private clickBuffers: AudioBuffer[] | null = null;
+
+  /** Un clic: un tono corto que se apaga rápido, más agudo el del primer tiempo (igual que ClickSound de Android). */
+  click(accent: boolean, when: number): void {
+    if (!this.clickBuffers) {
+      const make = (hz: number) => {
+        const rate = this.context.sampleRate;
+        const count = Math.floor(CLICK_SECONDS * rate);
+        const buffer = this.context.createBuffer(1, count, rate);
+        const data = buffer.getChannelData(0);
+        const attack = Math.max(1, Math.floor(CLICK_ATTACK * rate));
+        for (let i = 0; i < count; i++) {
+          const t = i / rate;
+          data[i] = Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / CLICK_DECAY) * Math.min(1, (i + 1) / attack) * CLICK_PEAK;
+        }
+        return buffer;
+      };
+      this.clickBuffers = [make(1100), make(1700)];
+    }
+    const source = this.context.createBufferSource();
+    source.buffer = this.clickBuffers[accent ? 1 : 0]!;
+    const gain = this.context.createGain();
+    gain.gain.value = CLICK_VOLUME;
+    source.connect(gain);
+    // El clic va directo a la salida: no pasa por el silencio de las notas ni por el limitador.
+    gain.connect(this.context.destination);
+    source.onended = () => gain.disconnect();
+    source.start(Math.max(when, this.context.currentTime));
   }
 
   /** Hora actual del reloj de audio, en segundos. */

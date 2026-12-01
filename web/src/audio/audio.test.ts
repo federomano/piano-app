@@ -253,7 +253,11 @@ class FakeSink implements Sink {
   ons: Array<{ midi: number; velocity: number; when: number; id: number }> = [];
   offs: Array<{ id: number; when: number }> = [];
   allOffs: number[] = [];
+  clicks: Array<{ accent: boolean; when: number }> = [];
   private id = 0;
+  click(accent: boolean, when: number): void {
+    this.clicks.push({ accent, when });
+  }
   noteOn(midi: number, velocity: number, when: number): number {
     this.ons.push({ midi, velocity, when, id: ++this.id });
     return this.id;
@@ -451,3 +455,86 @@ function readScore(text: string): Score {
   if (!r.ok) throw new Error("no abre");
   return r.score;
 }
+
+// --- Controles (PIA-93): manos, metrónomo, cuenta previa y velocidad en vivo ---
+
+describe("Transport con los controles", () => {
+  it("una mano apagada no suena y no deja notas sueltas sin atacar", () => {
+    const clock = new FakeClock();
+    const sink = new FakeSink();
+    const tr = new Transport(scoreOf([note("C4", 0, 480), note("C3", 0, 480, { hand: "left" })]), sink, clock, 480);
+    tr.hands = { right: true, left: false };
+    tr.play(0);
+    run(tr, clock, 1.5);
+    expect(sink.ons.map((o) => o.midi)).toEqual([60]);
+    expect(sink.offs.length).toBe(1);
+  });
+
+  it("el metrónomo da un clic por tiempo, acentuando el primero de cada compás, solo si está activado", () => {
+    const clock = new FakeClock();
+    const sink = new FakeSink();
+    const tr = new Transport(scoreOf([note("C4", 0, 3840)]), sink, clock, 3840); // 2 compases de 4/4
+    tr.metronome = true;
+    tr.play(0);
+    run(tr, clock, 4.5);
+    expect(sink.clicks.length).toBe(8);
+    expect(sink.clicks.map((c) => c.accent)).toEqual([true, false, false, false, true, false, false, false]);
+    expect(sink.clicks[1]!.when - sink.clicks[0]!.when).toBeCloseTo(0.5, 3);
+
+    const quiet = new FakeSink();
+    const clock2 = new FakeClock();
+    const tr2 = new Transport(scoreOf([note("C4", 0, 1920)]), quiet, clock2, 1920);
+    tr2.play(0);
+    run(tr2, clock2, 2.5);
+    expect(quiet.clicks.length).toBe(0);
+  });
+
+  it("la cuenta previa suena un compás de clics y la música empieza después", () => {
+    const clock = new FakeClock();
+    const sink = new FakeSink();
+    const tr = new Transport(scoreOf([note("C4", 0, 480)]), sink, clock, 480);
+    tr.countIn = true;
+    tr.play(0);
+    const t0 = 10 + START_DELAY_SECONDS;
+    expect(sink.clicks.length).toBe(4);
+    expect(sink.clicks[0]!.accent).toBe(true);
+    expect(sink.clicks[3]!.when).toBeCloseTo(t0 + 1.5, 3);
+    run(tr, clock, 3);
+    expect(sink.ons[0]!.when).toBeCloseTo(t0 + 2.0, 3); // 4 tiempos de 0,5 s
+    expect(tr.tick()).toBeGreaterThan(0);
+  });
+
+  it("la partitura no se mueve durante la cuenta previa", () => {
+    const clock = new FakeClock();
+    const tr = new Transport(scoreOf([note("C4", 0, 480)]), new FakeSink(), clock, 480);
+    tr.countIn = true;
+    tr.play(0);
+    run(tr, clock, 1);
+    expect(tr.tick()).toBe(0);
+    expect(tr.countInBeat).toBeGreaterThanOrEqual(1);
+  });
+
+  it("al cambiar la velocidad sonando, la posición sigue donde estaba y lo que viene va al ritmo nuevo", () => {
+    const clock = new FakeClock();
+    const sink = new FakeSink();
+    const tr = new Transport(
+      scoreOf([note("C4", 0, 480), note("D4", 480, 480), note("E4", 960, 480), note("F4", 1440, 480), note("G4", 1920, 480), note("A4", 2400, 480)]),
+      sink,
+      clock,
+      2880,
+    );
+    tr.play(0);
+    run(tr, clock, 1.0);
+    const before = tr.tick();
+    tr.speed = 0.5;
+    expect(tr.tick()).toBeCloseTo(before, 0);
+    run(tr, clock, 0.05);
+    const after = tr.tick();
+    // A mitad de velocidad avanza la mitad.
+    expect(after - before).toBeLessThan(0.5 * 960 * 0.1);
+    run(tr, clock, 4);
+    expect(sink.ons.map((o) => o.midi)).toEqual([60, 62, 64, 65, 67, 69]);
+    // Las notas programadas antes del cambio (unos 150 ms) quedan como estaban; las que vienen después, al ritmo nuevo.
+    expect(sink.ons[5]!.when - sink.ons[4]!.when).toBeCloseTo(1.0, 2); // una negra a 60 negras por minuto
+  });
+});

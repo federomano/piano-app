@@ -3,7 +3,7 @@
  * reacomoda al cambiar el tamaño de la ventana y se desliza arrastrando con el mouse o el dedo (con inercia), o con la
  * rueda / el trackpad. Mismo comportamiento que ScoreView.kt en el Pixel, sin reproducción todavía.
  */
-import type { ScoreLayout } from "../score/layout";
+import type { NoteLabel, ScoreLayout } from "../score/layout";
 import { MUSIC_FONT, paintScore } from "./paint";
 import {
   FLING_END_SPEED,
@@ -49,6 +49,9 @@ export class ScoreView {
   onGrab: (() => void) | null = null;
   onRelease: (() => boolean) | null = null;
   onTap: (() => void) | null = null;
+  /** Se llama después de dibujar cada cuadro (para el contador y la línea de progreso). */
+  onPaint: (() => void) | null = null;
+  private labels: readonly NoteLabel[] = [];
 
   constructor(private readonly parent: HTMLElement) {
     this.canvas = document.createElement("canvas");
@@ -80,6 +83,12 @@ export class ScoreView {
     this.layout = layout;
     this.view = null;
     this.resize(true);
+  }
+
+  /** Nombres de nota y dedos que se dibujan (vacío = ninguno). Cambia el lugar que necesita la partitura arriba y abajo. */
+  setLabels(labels: readonly NoteLabel[]): void {
+    this.labels = labels;
+    this.resize();
   }
 
   /** Desplazamiento actual (espacios de pentagrama), para pruebas y para el resto de la app. */
@@ -120,7 +129,7 @@ export class ScoreView {
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${height}px`;
     if (this.layout) {
-      const next = computeViewport(this.layout, width, height);
+      const next = computeViewport(this.layout, width, height, 0, 1, this.labels);
       if (reset || !this.view) this.scroll = next.minScroll;
       else this.scroll = retarget(this.layout, this.scroll, this.view.playheadSp, next.playheadSp);
       this.view = next;
@@ -149,7 +158,8 @@ export class ScoreView {
       this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
       return;
     }
-    paintScore(this.ctx, this.layout, this.view, this.scroll);
+    paintScore(this.ctx, this.layout, this.view, this.scroll, this.labels);
+    this.onPaint?.();
   }
 
   // --- Mouse y dedo ---
@@ -241,7 +251,7 @@ export class ScoreView {
   private onKey = (e: KeyboardEvent): void => {
     if (!this.view) return;
     const page = this.view.widthPx / this.view.spPx / 2;
-    const moves: Record<string, number> = { ArrowRight: 4, ArrowLeft: -4, PageDown: page, PageUp: -page };
+    const moves: Record<string, number> = { PageDown: page, PageUp: -page };
     if (e.key === "Home") this.scrollTo(this.view.minScroll);
     else if (e.key === "End") this.scrollTo(this.view.maxScroll);
     else if (e.key in moves) this.scrollTo(this.scroll + moves[e.key]!);

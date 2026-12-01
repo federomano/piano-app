@@ -3,7 +3,7 @@
  * las instrucciones del layout (rectángulos, símbolos de la fuente Bravura, textos y polígonos) en espacios de pentagrama
  * se multiplican por el tamaño de un espacio en píxeles. La línea de reproducción queda fija; la partitura se desliza.
  */
-import type { DrawOp } from "../score/layout";
+import type { DrawOp, NoteLabel } from "../score/layout";
 import { Geometry, type ScoreLayout, polygonMinX } from "../score/layout";
 import type { Viewport } from "./viewport";
 
@@ -79,7 +79,7 @@ function leftOf(op: DrawOp): number {
 }
 
 /** Pinta un cuadro: fondo, líneas, área fija a la izquierda, lo que viaja con la partitura y la línea de reproducción. */
-export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number): void {
+export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number, labels: readonly NoteLabel[] = []): void {
   const { widthPx, heightPx, spPx: sp, topPx: top } = view;
   const headerPx = layout.headerWidth * sp;
   ctx.fillStyle = PAPER_COLOR;
@@ -115,6 +115,13 @@ export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll
     if (x < 0 || x > visibleRight) continue;
     const alpha = Math.min(1, Math.max(0, (x - fadeEnd) / (layout.headerWidth - fadeEnd)));
     paintOp(ctx, op, dx, top, sp, alpha);
+  }
+  // Nombres de nota y dedos: se desvanecen igual que las notas.
+  for (const label of labels) {
+    const x = leftOf(label.op) + shift;
+    if (x < 0 || x > visibleRight) continue;
+    const alpha = Math.min(1, Math.max(0, (x - fadeEnd) / (layout.headerWidth - fadeEnd)));
+    paintOp(ctx, label.op, dx, top, sp, alpha);
   }
   ctx.globalAlpha = 1;
 

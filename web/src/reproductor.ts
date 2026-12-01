@@ -3,6 +3,8 @@
  * si sonaba, sigue desde donde se soltó). Cada cuadro, la partitura se coloca donde está lo que se está oyendo.
  */
 import type { Score } from "./score/model";
+import { type Measure, measures as scoreMeasures } from "./score/tools";
+import type { Ajustes } from "./ajustes";
 import { PianoPlayer } from "./audio/piano-player";
 import { Transport } from "./audio/transport";
 import type { ScoreLayout } from "./score/layout";
@@ -18,6 +20,9 @@ export class Reproductor {
   private timer = 0;
   private sonabaAlAgarrar = false;
   private cargando = false;
+  private compases: Measure[] = [];
+  private ajustes: Readonly<Ajustes> | null = null;
+  /** Se llama cuando termina la reproducción por llegar al final. */
   private errorCarga: string | null = null;
   /** Se llama cuando cambia algo que el botón tiene que mostrar. */
   onChange: (() => void) | null = null;
@@ -59,9 +64,71 @@ export class Reproductor {
   setScore(score: Score | null, layout: ScoreLayout | null): void {
     this.pause();
     this.layout = layout;
+    this.compases = score ? scoreMeasures(score) : [];
     this.transport = score && layout ? new Transport(score, this.player, this.player, layout.endTick) : null;
     if (this.transport) this.transport.onEnd = () => this.stopLoop();
+    if (this.ajustes) this.aplicar(this.ajustes);
     this.onChange?.();
+  }
+
+  /** Pasa los ajustes al sonido: velocidad, manos, metrónomo, graves y silencio. */
+  aplicar(a: Readonly<Ajustes>): void {
+    this.ajustes = a;
+    this.player.bass = a.bass;
+    this.player.muted = a.muted;
+    const t = this.transport;
+    if (!t) return;
+    t.speed = a.speed / 100;
+    t.hands = { right: a.right, left: a.left };
+    t.metronome = a.metronome;
+    t.countIn = a.countIn;
+  }
+
+  /** Posición en ticks (la que se ve bajo la línea roja, sonando o parado). */
+  get tick(): number {
+    const t = this.transport;
+    return t?.playing ? t.tick() : this.tickParado();
+  }
+
+  /** Número del compás en [tick] y el último número (para "8/24"). */
+  compasEn(tick: number): { actual: number; total: number } {
+    let actual = this.compases[0]?.number ?? 1;
+    for (const m of this.compases) if (m.startTick <= tick + 0.5) actual = m.number;
+    return { actual, total: this.compases[this.compases.length - 1]?.number ?? 1 };
+  }
+
+  get cuentaPrevia(): number {
+    return this.transport?.countInBeat ?? 0;
+  }
+
+  get fin(): number {
+    return this.transport?.endTick ?? 0;
+  }
+
+  /** Salta a [tick]: parado, solo mueve la partitura; sonando, sigue sonando desde ahí. */
+  saltar(tick: number): void {
+    const t = this.transport;
+    const v = this.view.viewport;
+    if (!t || !v || !this.layout) return;
+    const destino = Math.max(0, Math.min(tick, t.endTick));
+    if (t.playing) {
+      t.play(destino, true);
+    } else {
+      this.view.scrollTo(this.layout.scrollForTick(destino, v.playheadSp));
+    }
+    this.onChange?.();
+  }
+
+  /** Salta al principio del compás con ese número (si existe). */
+  irACompas(numero: number): void {
+    const m = this.compases.find((x) => x.number === numero);
+    if (m) this.saltar(m.startTick);
+  }
+
+  /** Vuelve al principio y se detiene. */
+  reiniciar(): void {
+    this.pause();
+    this.saltar(0);
   }
 
   /** Posición en ticks bajo la línea roja cuando está parado. */

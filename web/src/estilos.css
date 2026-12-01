@@ -1,3 +1,21 @@
+@font-face {
+  font-family: "Archivo Black";
+  src: url("/fonts/archivo-black-latin-400-normal.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 600;
+  src: url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+  font-display: swap;
+}
+
 html,
 body {
   margin: 0;
@@ -66,24 +84,6 @@ body {
   z-index: 1;
 }
 
-.barra .play {
-  font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  min-width: 150px;
-  color: #fff;
-  background: #b3261e;
-  border: 0;
-  border-radius: 6px;
-  padding: 7px 14px;
-  cursor: pointer;
-}
-
-.barra .play:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
 .barra .secundario {
   font: inherit;
   font-size: 15px;
@@ -113,4 +113,355 @@ body {
   border: 3px dashed #b3261e;
   border-radius: 12px;
   pointer-events: none;
+}
+
+/* ---------- Controles N4 «Brutal» (PIA-93) ---------- */
+
+:root {
+  --ab: "Archivo Black", "Arial Black", sans-serif;
+  --pm: "IBM Plex Mono", ui-monospace, monospace;
+  --pw: min(720px, calc(100vw - 325px));
+  --bh: 68px;
+  --fila: 30px;
+  --fs: 15px;
+}
+
+.barra {
+  flex-wrap: wrap;
+}
+
+.zona {
+  overflow: hidden;
+}
+
+.barra-inferior {
+  flex: none;
+  height: var(--bh);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #000;
+  border-top: 2px solid #fff;
+}
+
+.ctl {
+  flex: none;
+  width: calc(var(--bh) - 16px);
+  height: calc(var(--bh) - 16px);
+  box-sizing: border-box;
+  padding: 11px;
+  color: #fff;
+  background: transparent;
+  border: 2px solid #fff;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.ctl-play {
+  width: calc((var(--bh) - 16px) * 1.5);
+  color: #000;
+  background: #fff;
+}
+
+.ctl:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ctl:focus-visible,
+.solapa:focus-visible,
+.progreso:focus-visible,
+.fader:focus-visible,
+.check:focus-visible,
+.opcion:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.columna .check:focus-visible,
+.columna .opcion:focus-visible,
+.columna .fader:focus-visible {
+  outline-color: #000;
+}
+
+.centro {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.contador {
+  font: 400 21px var(--ab);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.progreso {
+  position: relative;
+  flex: 1;
+  height: 28px;
+  cursor: pointer;
+  touch-action: none;
+  background: linear-gradient(#555, #555) center / 100% 4px no-repeat;
+}
+
+.progreso-relleno {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  width: 0;
+  background: #fff;
+}
+
+.cuenta {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 400 min(30vh, 160px) var(--ab);
+  color: rgba(179, 38, 30, 0.75);
+  pointer-events: none;
+}
+
+.cuenta[hidden] {
+  display: none;
+}
+
+/* Solapa y panel: salen juntos desde el borde derecho. */
+.conjunto {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  transform: translateX(var(--pw));
+  transition: transform 0.18s ease-out;
+  pointer-events: none;
+}
+
+.conjunto.abierto {
+  transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conjunto {
+    transition: none;
+  }
+}
+
+.solapa {
+  pointer-events: auto;
+  align-self: center;
+  flex: none;
+  width: 45px;
+  height: 96px;
+  padding: 0;
+  font: 400 26px var(--ab);
+  color: #fff;
+  background: #000;
+  border: 2px solid #fff;
+  border-right: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.panel {
+  pointer-events: auto;
+  width: var(--pw);
+  height: 100%;
+  box-sizing: border-box;
+  background: #000;
+  border-left: 2px solid #fff;
+  overflow: auto;
+  font: 600 var(--fs) var(--pm);
+}
+
+.columnas {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-height: 100%;
+}
+
+.columna {
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  color: #000;
+  border: 2px solid #fff;
+}
+
+.columna h2 {
+  margin: 0;
+  font: 400 calc(var(--fs) + 1px) var(--ab);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.c-tempo { background: #f6e27f; }
+.c-manos { background: #9cc8ff; }
+.c-metro { background: #ffb3c7; }
+.c-lectura { background: #a8e6b0; }
+.c-sonido { background: #cdb8ff; }
+
+.valor-tempo {
+  font: 400 calc(var(--fs) * 2) var(--ab);
+}
+
+.nota-mono {
+  font: 600 calc(var(--fs) - 1px) var(--pm);
+}
+
+.fader-zona {
+  flex: 1;
+  min-height: 130px;
+  display: flex;
+  gap: 10px;
+}
+
+.fader {
+  position: relative;
+  flex: none;
+  width: 34px;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.fader-pista {
+  position: absolute;
+  left: 13px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background: #000;
+}
+
+.fader-perilla {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  box-sizing: border-box;
+  background: #fff;
+  border: 2px solid #000;
+}
+
+.fader-escala {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font: 600 12px var(--pm);
+}
+
+.check,
+.opcion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--fila);
+  padding: 0;
+  font: inherit;
+  color: #000;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.caja {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid #000;
+}
+
+.check[aria-checked="true"] .caja {
+  background: #000;
+}
+
+.opciones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opcion {
+  padding: 0 8px;
+  border: 2px solid #000;
+}
+
+.opcion[aria-checked="true"] {
+  color: #fff;
+  background: #000;
+}
+
+/* Dedo: botones y filas de buen tamaño. */
+@media (pointer: coarse) {
+  :root {
+    --bh: 76px;
+    --fila: 44px;
+  }
+}
+
+/* Vertical (tablet y celular): el panel pasa a dos columnas. */
+@media (max-aspect-ratio: 1/1) {
+  :root {
+    --pw: min(470px, calc(100vw - 45px));
+  }
+  .columnas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .c-tempo {
+    grid-row: span 2;
+  }
+}
+
+@media (max-aspect-ratio: 1/1) and (max-width: 500px) {
+  .barra-inferior {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  :root {
+    --bh: 64px;
+    --fs: 13px;
+  }
+  .contador {
+    font-size: 17px;
+  }
+}
+
+/* Celular horizontal: todo más compacto. */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  :root {
+    --bh: 60px;
+    --fs: 11px;
+  }
+  .columna {
+    padding: 8px;
+  }
+  .barra {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .check,
+  .opcion {
+    gap: 6px;
+  }
+  .contador {
+    font-size: 17px;
+  }
 }

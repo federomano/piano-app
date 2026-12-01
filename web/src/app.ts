@@ -4,6 +4,8 @@ import { ScoreLayout } from "./score/layout";
 import type { Score } from "./score/model";
 import { PianoPlayer } from "./audio/piano-player";
 import { Reproductor } from "./reproductor";
+import { AjustesStore } from "./ajustes";
+import { Controles } from "./ui/controles";
 import { ScoreView, loadMusicFont } from "./ui/score-view";
 
 export const NOMBRE_APP = "Piano";
@@ -50,10 +52,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   copiar.className = "secundario";
   copiar.textContent = "Copiar aviso";
   copiar.hidden = true;
-  const boton = document.createElement("button");
-  boton.type = "button";
-  boton.className = "play";
-  barra.append(titulo, boton, lista, abrir, copiar, entrada);
+  barra.append(titulo, lista, abrir, copiar, entrada);
 
   const zona = document.createElement("div");
   zona.className = "zona";
@@ -64,46 +63,87 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   raiz.append(barra, zona);
 
   const vista = new ScoreView(zona);
+  let almacen: Storage | null = null;
+  try {
+    almacen = window.localStorage;
+  } catch {
+    /* sin almacenamiento (modo privado): los ajustes valen solo para esta sesión */
+  }
+  const ajustes = new AjustesStore(almacen);
   const player = new PianoPlayer(import.meta.env.BASE_URL);
   const repro = new Reproductor(vista, player);
-  const refrescarBoton = (): void => {
-    if (repro.error) {
-      boton.textContent = "▶ Reintentar";
-      boton.title = repro.error;
-    } else if (repro.loading) {
-      boton.textContent = `Cargando sonido ${Math.round((player.loaded / player.total) * 100)}%`;
-    } else {
-      boton.textContent = repro.playing ? "❚❚ Pausa" : "▶ Play";
-      boton.title = "Barra espaciadora, o tocá la partitura";
-    }
-    boton.setAttribute("aria-pressed", String(repro.playing));
+  repro.aplicar(ajustes.get());
+  let layoutActual: ScoreLayout | null = null;
+  const controles = new Controles(zona, ajustes, {
+    alternar: () => void repro.toggle(),
+    reiniciar: () => repro.reiniciar(),
+    saltar: (f) => repro.saltar(f * repro.fin),
+  });
+  raiz.appendChild(controles.barra);
+
+  const refrescar = (): void => {
+    controles.setPlaying(repro.playing);
     if (repro.error) {
       aviso.hidden = false;
       aviso.textContent = `No se pudo cargar el sonido:\n${repro.error}`;
+      controles.setLoading("Sin sonido");
+    } else if (repro.loading) {
+      controles.setLoading(`Cargando sonido ${Math.round((player.loaded / player.total) * 100)}%`);
+    } else {
+      controles.setLoading(null);
     }
   };
-  repro.onChange = refrescarBoton;
-  boton.addEventListener("click", () => void repro.toggle());
-  document.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || e.repeat) return;
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === "SELECT" || t.tagName === "BUTTON" || t.tagName === "INPUT")) return;
-    e.preventDefault();
-    void repro.toggle();
+  repro.onChange = refrescar;
+  // Cada cuadro: contador, línea de progreso y cuenta previa.
+  vista.onPaint = () => {
+    if (!layoutActual) return;
+    const tick = repro.tick;
+    const { actual, total } = repro.compasEn(tick);
+    controles.setProgress(actual, total, repro.fin > 0 ? tick / repro.fin : 0);
+    controles.setCountIn(repro.cuentaPrevia);
+  };
+  ajustes.onChange((a, cambios) => {
+    repro.aplicar(a);
+    if ((cambios.includes("names") || cambios.includes("fingers")) && layoutActual) vista.setLabels(layoutActual.labels(a.names, a.fingers));
   });
-  refrescarBoton();
+
+  document.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement | null;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Con un campo de texto, la lista o un fader en foco, las teclas son de ese control.
+    if (t && (t.tagName === "SELECT" || t.tagName === "INPUT" || t.getAttribute("role") === "slider")) return;
+    const a = ajustes.get();
+    if (e.code === "Space") {
+      if (t && t.tagName === "BUTTON") return; // un botón enfocado usa el espacio para activarse
+      if (e.repeat) return;
+      void repro.toggle();
+    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const { actual } = repro.compasEn(repro.tick);
+      repro.irACompas(actual + (e.key === "ArrowRight" ? 1 : -1));
+    } else if (e.key === "ArrowUp") ajustes.set({ speed: a.speed + 5 });
+    else if (e.key === "ArrowDown") ajustes.set({ speed: a.speed - 5 });
+    else if (e.key === "m" || e.key === "M") ajustes.set({ muted: !a.muted });
+    else if (e.key === "a" || e.key === "A") ajustes.set({ panelOpen: !a.panelOpen });
+    else return;
+    e.preventDefault();
+  });
+  refrescar();
 
   const ARCHIVO = "\u0000archivo";
   const mostrarResultado = (r: Preparada, nombreAviso: string): void => {
     if (r.ok) {
       aviso.hidden = true;
       copiar.hidden = true;
+      layoutActual = r.layout;
+      vista.setLabels(r.layout.labels(ajustes.get().names, ajustes.get().fingers));
       vista.setLayout(r.layout);
       repro.setScore(r.score, r.layout);
+      controles.setBaseBpm(r.score.tempos[0]?.bpm ?? 120);
     } else {
       aviso.hidden = false;
       aviso.textContent = `No se pudo abrir ${nombreAviso}:\n${r.avisos.join("\n")}`;
       copiar.hidden = false;
+      layoutActual = null;
       vista.setLayout(null);
       repro.setScore(null, null);
     }

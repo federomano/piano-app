@@ -3,7 +3,7 @@
  * tamaño de un espacio de pentagrama, línea de reproducción al 30% del ancho, y hasta dónde se puede deslizar.
  * Va aparte del dibujo para poder probarlo sin pantalla.
  */
-import { Geometry, type ScoreLayout, Zoom } from "../score/layout";
+import { Geometry, type NoteLabel, type ScoreLayout, Zoom } from "../score/layout";
 
 /** Tamaño máximo de un espacio de pentagrama, en píxeles de pantalla (17 dp en la app del Pixel). */
 export const MAX_STAFF_SPACE_PX = 17;
@@ -36,8 +36,9 @@ export function computeViewport(
   heightPx: number,
   controlsPx = 0,
   zoom: number = Zoom.DEFAULT,
+  labels: readonly NoteLabel[] = [],
 ): Viewport {
-  const base = layout.fit(heightPx, MAX_STAFF_SPACE_PX, controlsPx);
+  const base = layout.fit(heightPx, MAX_STAFF_SPACE_PX, controlsPx, labels);
   const zoomNow = Zoom.clamp(zoom, Zoom.max(heightPx, controlsPx, base.spPx));
   const fit = Zoom.apply(base, zoomNow, heightPx, controlsPx);
   const playheadSp = (widthPx / fit.spPx) * Geometry.PLAYHEAD_FRACTION;
