@@ -123,7 +123,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     } else if (e.key === "ArrowUp") ajustes.set({ speed: a.speed + 5 });
     else if (e.key === "ArrowDown") ajustes.set({ speed: a.speed - 5 });
     else if (e.key === "m" || e.key === "M") ajustes.set({ muted: !a.muted });
-    else if (e.key === "a" || e.key === "A") ajustes.set({ panelOpen: !a.panelOpen });
+    else if (e.key === "p" || e.key === "P") ajustes.set({ panelOpen: !a.panelOpen });
     else return;
     e.preventDefault();
   });
