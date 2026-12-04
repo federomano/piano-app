@@ -6,9 +6,31 @@ import { PianoPlayer } from "./audio/piano-player";
 import { Reproductor } from "./reproductor";
 import { AjustesStore } from "./ajustes";
 import { Controles } from "./ui/controles";
+import {
+  type Almacen,
+  AlmacenIndexedDb,
+  AlmacenMemoria,
+  type Partitura,
+  crearRespaldo,
+  guardarAbierta,
+  importarPartituras,
+  leerRespaldo,
+  listar,
+  nombreDeArchivo,
+  nombreDeRespaldo,
+  textoDeBytes,
+} from "./biblioteca";
+import { registrarServiceWorker } from "./pwa";
 import { ScoreView, loadMusicFont } from "./ui/score-view";
 
 export const NOMBRE_APP = "Piano";
+/** Clave donde se recuerda la última partitura abierta. */
+const ULTIMA = "piano.ultima";
+
+/** «1 partitura», «3 partituras». */
+export function plural(n: number, uno: string, varios: string): string {
+  return `${n} ${n === 1 ? uno : varios}`;
+}
 
 /** Calcula el layout de un texto JSON, o devuelve los avisos en español. */
 export type Preparada = { ok: true; layout: ScoreLayout; score: Score } | { ok: false; avisos: readonly string[] };
@@ -29,6 +51,7 @@ export function prepararArchivo(bytes: Uint8Array): Preparada {
 
 /** Arma la pantalla: una barra con el nombre y la lista de ejemplos, y debajo la partitura. */
 export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre: string) => void } {
+  const mostrar = (nombre: string): void => void abrirValor(`e:${nombre}`);
   raiz.textContent = "";
   raiz.setAttribute("role", "main");
 
@@ -37,8 +60,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const titulo = document.createElement("h1");
   titulo.textContent = NOMBRE_APP;
   const lista = document.createElement("select");
-  lista.setAttribute("aria-label", "Partitura de ejemplo");
-  for (const e of EJEMPLOS) lista.add(new Option(e.nombre, e.nombre));
+  lista.setAttribute("aria-label", "Partitura");
   const abrir = document.createElement("button");
   abrir.type = "button";
   abrir.className = "secundario";
@@ -52,7 +74,35 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   copiar.className = "secundario";
   copiar.textContent = "Copiar aviso";
   copiar.hidden = true;
-  barra.append(titulo, lista, abrir, copiar, entrada);
+  // Menú «Más»: respaldo, borrar, instalar.
+  const mas = document.createElement("details");
+  mas.className = "mas";
+  const masResumen = document.createElement("summary");
+  masResumen.className = "secundario";
+  masResumen.textContent = "Más";
+  const masPanel = document.createElement("div");
+  masPanel.className = "mas-panel";
+  const itemMenu = (texto: string): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texto;
+    return b;
+  };
+  const bExportar = itemMenu("Exportar todo (partituras y ajustes)");
+  const bImportar = itemMenu("Importar respaldo…");
+  const bBorrar = itemMenu("Borrar esta partitura");
+  const bInstalar = itemMenu("Instalar la app");
+  bInstalar.hidden = true;
+  const ayudaInstalar = document.createElement("p");
+  ayudaInstalar.className = "mas-ayuda";
+  ayudaInstalar.textContent = "En iPad y iPhone: Compartir → Agregar a inicio. En Safari de Mac: Archivo → Agregar al Dock.";
+  const entradaRespaldo = document.createElement("input");
+  entradaRespaldo.type = "file";
+  entradaRespaldo.accept = ".json,application/json";
+  entradaRespaldo.hidden = true;
+  masPanel.append(bExportar, bImportar, bBorrar, bInstalar, ayudaInstalar, entradaRespaldo);
+  mas.append(masResumen, masPanel);
+  barra.append(titulo, lista, abrir, mas, copiar, entrada);
 
   const zona = document.createElement("div");
   zona.className = "zona";
@@ -60,16 +110,30 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   aviso.className = "aviso";
   aviso.hidden = true;
   zona.appendChild(aviso);
-  raiz.append(barra, zona);
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  toast.hidden = true;
+  const actualizacion = document.createElement("div");
+  actualizacion.className = "actualizacion";
+  actualizacion.hidden = true;
+  const textoActualizacion = document.createElement("span");
+  textoActualizacion.textContent = "Hay una versión nueva de la app.";
+  const bActualizar = document.createElement("button");
+  bActualizar.type = "button";
+  bActualizar.textContent = "Actualizar";
+  actualizacion.append(textoActualizacion, bActualizar);
+  zona.appendChild(toast);
+  raiz.append(actualizacion, barra, zona);
 
   const vista = new ScoreView(zona);
-  let almacen: Storage | null = null;
+  let almacenLocal: Storage | null = null;
   try {
-    almacen = window.localStorage;
+    almacenLocal = window.localStorage;
   } catch {
     /* sin almacenamiento (modo privado): los ajustes valen solo para esta sesión */
   }
-  const ajustes = new AjustesStore(almacen);
+  const ajustes = new AjustesStore(almacenLocal);
   const player = new PianoPlayer(import.meta.env.BASE_URL);
   const repro = new Reproductor(vista, player);
   repro.aplicar(ajustes.get());
@@ -129,7 +193,44 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   });
   refrescar();
 
-  const ARCHIVO = "\u0000archivo";
+  // --- Biblioteca ---
+  let almacen: Almacen = new AlmacenMemoria();
+  if (typeof indexedDB !== "undefined") almacen = new AlmacenIndexedDb();
+  /** Lo que se ve en la lista: «e:nombre» (ejemplo), «b:nombre» (biblioteca) o «t:nombre» (abierto pero con errores). */
+  let actual = "";
+  const AVISO_TOAST_MS = 4500;
+  let relojToast = 0;
+  const avisar = (texto: string, largo = false): void => {
+    toast.textContent = texto;
+    toast.hidden = false;
+    clearTimeout(relojToast);
+    relojToast = window.setTimeout(() => (toast.hidden = true), largo ? AVISO_TOAST_MS * 2 : AVISO_TOAST_MS);
+  };
+
+  const poblarLista = async (): Promise<Partitura[]> => {
+    let propias: Partitura[] = [];
+    try {
+      propias = await listar(almacen);
+    } catch {
+      /* la biblioteca no está disponible (modo privado): quedan los ejemplos */
+    }
+    lista.textContent = "";
+    if (actual.startsWith("t:")) lista.add(new Option(`📄 ${actual.slice(2)} (con errores)`, actual));
+    if (propias.length > 0) {
+      const grupo = document.createElement("optgroup");
+      grupo.label = "Mis partituras";
+      for (const p of propias) grupo.appendChild(new Option(p.nombre, `b:${p.nombre}`));
+      lista.appendChild(grupo);
+    }
+    const ejemplos = document.createElement("optgroup");
+    ejemplos.label = "Ejemplos";
+    for (const e of EJEMPLOS) ejemplos.appendChild(new Option(e.nombre, `e:${e.nombre}`));
+    lista.appendChild(ejemplos);
+    lista.value = actual;
+    bBorrar.hidden = !actual.startsWith("b:");
+    return propias;
+  };
+
   const mostrarResultado = (r: Preparada, nombreAviso: string): void => {
     if (r.ok) {
       aviso.hidden = true;
@@ -149,30 +250,59 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     }
   };
 
-  const mostrar = (nombre: string): void => {
-    const ejemplo = EJEMPLOS.find((e) => e.nombre === nombre) ?? EJEMPLOS[0];
-    if (!ejemplo) return;
-    lista.querySelector(`option[value="${ARCHIVO}"]`)?.remove();
-    lista.value = ejemplo.nombre;
-    history.replaceState(null, "", `#${ejemplo.nombre}`);
-    mostrarResultado(prepararPartitura(ejemplo.texto), ejemplo.nombre);
+  const recordar = (valor: string): void => {
+    try {
+      if (valor.startsWith("t:")) return;
+      almacenLocal?.setItem(ULTIMA, valor);
+    } catch {
+      /* no se pudo recordar: no pasa nada */
+    }
   };
 
-  /** Abre un archivo elegido o arrastrado por el usuario. */
-  const abrirArchivo = async (archivo: File): Promise<void> => {
-    let r: Preparada;
-    try {
-      r = prepararArchivo(new Uint8Array(await archivo.arrayBuffer()));
-    } catch {
-      r = { ok: false, avisos: ["No se pudo leer el archivo."] };
+  /** Muestra lo que dice [valor] de la lista y lo deja seleccionado. */
+  const abrirValor = async (valor: string): Promise<void> => {
+    actual = valor;
+    if (valor.startsWith("e:")) {
+      const ejemplo = EJEMPLOS.find((e) => e.nombre === valor.slice(2)) ?? EJEMPLOS[0];
+      if (!ejemplo) return;
+      actual = `e:${ejemplo.nombre}`;
+      history.replaceState(null, "", `#${ejemplo.nombre}`);
+      mostrarResultado(prepararPartitura(ejemplo.texto), ejemplo.nombre);
+    } else if (valor.startsWith("b:")) {
+      const propias = await poblarLista().catch(() => []);
+      const p = propias.find((x) => `b:${x.nombre}` === valor);
+      history.replaceState(null, "", location.pathname + location.search);
+      if (p) mostrarResultado(prepararPartitura(p.texto), p.nombre);
+      else return abrirValor(`e:${EJEMPLO_INICIAL}`);
     }
-    // El archivo abierto aparece arriba en la lista, con su nombre.
-    lista.querySelector(`option[value="${ARCHIVO}"]`)?.remove();
-    const opcion = new Option(`📄 ${archivo.name}`, ARCHIVO);
-    lista.add(opcion, 0);
-    lista.value = ARCHIVO;
-    history.replaceState(null, "", location.pathname + location.search);
-    mostrarResultado(r, archivo.name);
+    recordar(actual);
+    await poblarLista();
+  };
+
+  /** Abre un archivo elegido o arrastrado por el usuario; si está bien, queda en la biblioteca. */
+  const abrirArchivo = async (archivo: File): Promise<void> => {
+    const nombre = nombreDeArchivo(archivo.name);
+    let texto = "";
+    try {
+      texto = textoDeBytes(new Uint8Array(await archivo.arrayBuffer()));
+    } catch {
+      mostrarResultado({ ok: false, avisos: ["No se pudo leer el archivo."] }, archivo.name);
+      return;
+    }
+    const r = prepararPartitura(texto);
+    if (!r.ok) {
+      actual = `t:${nombre}`;
+      history.replaceState(null, "", location.pathname + location.search);
+      mostrarResultado(r, archivo.name);
+      await poblarLista();
+      return;
+    }
+    try {
+      await guardarAbierta(almacen, nombre, texto);
+    } catch {
+      avisar("No se pudo guardar en la biblioteca de este navegador; se abre igual.", true);
+    }
+    await abrirValor(`b:${nombre}`);
   };
   abrir.addEventListener("click", () => entrada.click());
   entrada.addEventListener("change", () => {
@@ -192,6 +322,96 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
       },
     );
   });
+
+  // --- Menú «Más» ---
+  const cerrarMas = (): void => {
+    mas.open = false;
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (mas.open && !mas.contains(e.target as Node)) cerrarMas();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") cerrarMas();
+  });
+  bExportar.addEventListener("click", () => {
+    cerrarMas();
+    void (async () => {
+      try {
+        const respaldo = crearRespaldo(ajustes.get(), await listar(almacen));
+        const blob = new Blob([JSON.stringify(respaldo, null, 1)], { type: "application/json" });
+        const enlace = document.createElement("a");
+        enlace.href = URL.createObjectURL(blob);
+        enlace.download = nombreDeRespaldo();
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(enlace.href), 10_000);
+        avisar(`Se exportaron ${plural(respaldo.partituras.length, "partitura", "partituras")} y los ajustes.`);
+      } catch {
+        avisar("No se pudo exportar.", true);
+      }
+    })();
+  });
+  bImportar.addEventListener("click", () => {
+    cerrarMas();
+    entradaRespaldo.click();
+  });
+  entradaRespaldo.addEventListener("change", () => {
+    const f = entradaRespaldo.files?.[0];
+    entradaRespaldo.value = "";
+    if (!f) return;
+    void (async () => {
+      const lectura = leerRespaldo(textoDeBytes(new Uint8Array(await f.arrayBuffer())));
+      if (!lectura.ok) {
+        avisar(lectura.aviso, true);
+        return;
+      }
+      try {
+        const entraron = await importarPartituras(almacen, lectura.partituras);
+        ajustes.set({ ...lectura.ajustes, panelOpen: ajustes.get().panelOpen });
+        await poblarLista();
+        avisar(`Se importaron ${plural(entraron, "partitura nueva", "partituras nuevas")} y los ajustes.`);
+      } catch {
+        avisar("No se pudo importar el respaldo.", true);
+      }
+    })();
+  });
+  let confirmaBorrar = 0;
+  bBorrar.addEventListener("click", () => {
+    if (!actual.startsWith("b:")) return;
+    if (!confirmaBorrar) {
+      bBorrar.textContent = "¿Seguro? Tocá de nuevo para borrar";
+      confirmaBorrar = window.setTimeout(() => {
+        confirmaBorrar = 0;
+        bBorrar.textContent = "Borrar esta partitura";
+      }, 3000);
+      return;
+    }
+    clearTimeout(confirmaBorrar);
+    confirmaBorrar = 0;
+    bBorrar.textContent = "Borrar esta partitura";
+    cerrarMas();
+    const nombre = actual.slice(2);
+    void almacen.borrar(nombre).then(async () => {
+      avisar(`Se borró «${nombre}».`);
+      await abrirValor(`e:${EJEMPLO_INICIAL}`);
+    });
+  });
+  // Instalar (Chrome y Edge ofrecen el aviso; Safari se hace desde su menú).
+  let ofertaInstalar: (Event & { prompt(): Promise<unknown> }) | null = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    ofertaInstalar = e as Event & { prompt(): Promise<unknown> };
+    bInstalar.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    bInstalar.hidden = true;
+    avisar("La app quedó instalada.");
+  });
+  bInstalar.addEventListener("click", () => {
+    cerrarMas();
+    void ofertaInstalar?.prompt();
+  });
   // Arrastrar un archivo a cualquier parte de la ventana.
   const tieneArchivos = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   window.addEventListener("dragover", (e) => {
@@ -210,7 +430,15 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     if (f) void abrirArchivo(f);
   });
   lista.addEventListener("change", () => {
-    if (lista.value !== ARCHIVO) mostrar(lista.value);
+    if (lista.value !== actual) void abrirValor(lista.value);
+  });
+  registrarServiceWorker((aplicar) => {
+    actualizacion.hidden = false;
+    bActualizar.onclick = () => {
+      bActualizar.disabled = true;
+      bActualizar.textContent = "Actualizando…";
+      aplicar();
+    };
   });
 
   // La fuente de música tiene que estar cargada antes de dibujar.
@@ -221,7 +449,16 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     })
     .finally(() => {
       const pedido = decodeURIComponent(location.hash.replace(/^#/, ""));
-      mostrar(EJEMPLOS.some((e) => e.nombre === pedido) ? pedido : EJEMPLO_INICIAL);
+      let inicial = `e:${EJEMPLO_INICIAL}`;
+      if (EJEMPLOS.some((e) => e.nombre === pedido)) inicial = `e:${pedido}`;
+      else {
+        try {
+          inicial = almacenLocal?.getItem(ULTIMA) ?? inicial;
+        } catch {
+          /* sin almacenamiento */
+        }
+      }
+      void abrirValor(inicial);
     });
 
   return { vista, mostrar };

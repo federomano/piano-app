@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
-import { NOMBRE_APP, prepararArchivo, prepararPartitura } from "./app";
+import { NOMBRE_APP, plural, prepararArchivo, prepararPartitura } from "./app";
 
 describe("pantalla inicial", () => {
   it("se llama Piano", () => {
@@ -40,5 +40,11 @@ describe("pantalla inicial", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.avisos.join(" ")).toMatch(/claveDeMas/);
     expect(prepararArchivo(new Uint8Array([0xff, 0xfe, 0x00])).ok).toBe(false);
+  });
+
+  it("los avisos de cantidad van en singular y plural", () => {
+    expect(plural(1, "partitura", "partituras")).toBe("1 partitura");
+    expect(plural(0, "partitura", "partituras")).toBe("0 partituras");
+    expect(plural(3, "partitura nueva", "partituras nuevas")).toBe("3 partituras nuevas");
   });
 });

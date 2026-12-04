@@ -444,3 +444,102 @@ body {
     font-size: 17px;
   }
 }
+
+/* ---------- Menú «Más», avisos y actualización (PIA-94) ---------- */
+
+.mas {
+  position: relative;
+}
+
+.mas summary {
+  list-style: none;
+  display: inline-block;
+}
+
+.mas summary::-webkit-details-marker {
+  display: none;
+}
+
+.mas-panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: #000;
+  border: 2px solid #fff;
+}
+
+.mas-panel button {
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.mas-panel button:hover,
+.mas-panel button:focus-visible {
+  background: #fff;
+  color: #000;
+  outline: none;
+}
+
+.mas-ayuda {
+  margin: 4px 12px 8px;
+  font: 400 13px/1.4 var(--pm);
+  color: #bbb;
+}
+
+.toast {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 10px 16px;
+  font: 600 14px/1.4 var(--pm);
+  color: #000;
+  background: #f6e27f;
+  border: 2px solid #000;
+  pointer-events: none;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.actualizacion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+  font: 600 14px var(--pm);
+  color: #000;
+  background: #f6e27f;
+}
+
+.actualizacion[hidden] {
+  display: none;
+}
+
+.actualizacion button {
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: #000;
+  border: 2px solid #000;
+  padding: 6px 14px;
+  cursor: pointer;
+}

@@ -1,5 +1,6 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
@@ -37,10 +38,46 @@ function muestrasDePiano(): Plugin {
   };
 }
 
+/** Lista todos los archivos de una carpeta (con la ruta relativa a ella, con barras normales). */
+function archivosDe(carpeta: string, base = carpeta): string[] {
+  return readdirSync(carpeta).flatMap((nombre) => {
+    const ruta = join(carpeta, nombre);
+    return statSync(ruta).isDirectory() ? archivosDe(ruta, base) : [relative(base, ruta).split("\\").join("/")];
+  });
+}
+
+/** Escribe dist/sw.js a partir de src/sw-plantilla.js, con la lista de archivos de esta versión y un número de versión. */
+function serviceWorker(): Plugin {
+  let salida = resolve(aca, "dist");
+  return {
+    name: "service-worker",
+    apply: "build",
+    enforce: "post",
+    configResolved(config) {
+      salida = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const todos = archivosDe(salida).filter((f) => f !== "sw.js");
+      const muestras = todos.filter((f) => f.startsWith("piano/") && f.endsWith(".pcm")).sort();
+      const app = todos.filter((f) => !muestras.includes(f)).sort();
+      // La versión cambia solo si cambia algo de la app (las muestras no cuentan: tienen su propia caché).
+      const hash = createHash("sha1");
+      for (const f of app) hash.update(f).update(readFileSync(join(salida, f)));
+      const version = hash.digest("hex").slice(0, 12);
+      const lista = (xs: string[]) => JSON.stringify(xs.map((f) => `./${f}`));
+      const codigo = readFileSync(resolve(aca, "src/sw-plantilla.js"), "utf8")
+        .replace("__VERSION__", version)
+        .replace("__ARCHIVOS__", lista(app))
+        .replace("__MUESTRAS__", lista(muestras));
+      writeFileSync(join(salida, "sw.js"), codigo);
+    },
+  };
+}
+
 // base "./" para que ande bajo cualquier subcarpeta (GitHub Pages publica en /nombre-del-repo/).
 // server.fs.allow: los ejemplos están en ../docs/ejemplos, fuera de web/.
 export default defineConfig({
   base: "./",
-  plugins: [muestrasDePiano()],
+  plugins: [muestrasDePiano(), serviceWorker()],
   server: { fs: { allow: [".."] } },
 });
