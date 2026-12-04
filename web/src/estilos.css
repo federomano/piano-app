@@ -543,3 +543,173 @@ body {
   padding: 6px 14px;
   cursor: pointer;
 }
+
+/* Probar micrófono (PIA-95) */
+.mic {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.mic-caja {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: #000;
+  border: 2px solid #fff;
+  font: 400 15px/1.4 var(--pm);
+  color: #fff;
+}
+
+.mic-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mic-cabecera h2 {
+  margin: 0;
+  font: 400 22px var(--ab);
+}
+
+.mic button {
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: #000;
+  border: 2px solid #fff;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.mic button:hover,
+.mic button:focus-visible {
+  background: #fff;
+  color: #000;
+  outline: none;
+}
+
+.mic-etiqueta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+  color: #ffb3c7;
+}
+
+.mic select {
+  font: inherit;
+  color: #fff;
+  background: #000;
+  border: 2px solid #fff;
+  padding: 8px;
+}
+
+.mic input[type="range"] {
+  width: 100%;
+  accent-color: #ffb3c7;
+}
+
+.mic-medidor {
+  position: relative;
+  height: 44px;
+  background: #1a1a1a;
+  border: 2px solid #fff;
+  overflow: hidden;
+}
+
+.mic-barra {
+  position: absolute;
+  inset: 0;
+  background: #a8e6b0;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.mic-barra.sat {
+  background: #ff5c5c;
+}
+
+.mic-pico,
+.mic-umbral {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1px;
+}
+
+.mic-pico {
+  background: #fff;
+}
+
+.mic-umbral {
+  background: #ffb3c7;
+  box-shadow: 0 0 0 1px #000;
+}
+
+.mic-escala {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -8px;
+  font-size: 12px;
+  color: #bbb;
+}
+
+.mic-lectura {
+  margin: 0;
+  font-weight: 600;
+}
+
+.mic-luz {
+  align-self: flex-start;
+  padding: 6px 14px;
+  font-weight: 700;
+  color: #fff;
+  background: #1a1a1a;
+  border: 2px solid #fff;
+}
+
+.mic-luz.on {
+  color: #000;
+  background: #f6e27f;
+}
+
+.mic-ayuda,
+.mic-estado {
+  margin: 0;
+  font-size: 13px;
+  color: #bbb;
+}
+
+.mic-estado.ojo {
+  color: #f6e27f;
+}
+
+.mic-error {
+  margin: 0;
+  padding: 10px 12px;
+  font-weight: 600;
+  color: #000;
+  background: #ff9d9d;
+}
+
+.mic-error[hidden],
+.mic-reintentar[hidden] {
+  display: none;
+}
+
+.mic-reintentar {
+  align-self: flex-start;
+}

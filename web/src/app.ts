@@ -1,3 +1,4 @@
+import { abrirPruebaMicrofono } from "./ui/prueba-microfono";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
 import { readScoreBytes, readScoreText, type ReadResult } from "./score";
 import { ScoreLayout } from "./score/layout";
@@ -90,6 +91,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   };
   const bExportar = itemMenu("Exportar todo (partituras y ajustes)");
   const bImportar = itemMenu("Importar respaldo…");
+  const bMicrofono = itemMenu("Probar micrófono…");
   const bBorrar = itemMenu("Borrar esta partitura");
   const bInstalar = itemMenu("Instalar la app");
   bInstalar.hidden = true;
@@ -100,7 +102,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   entradaRespaldo.type = "file";
   entradaRespaldo.accept = ".json,application/json";
   entradaRespaldo.hidden = true;
-  masPanel.append(bExportar, bImportar, bBorrar, bInstalar, ayudaInstalar, entradaRespaldo);
+  masPanel.append(bExportar, bImportar, bMicrofono, bBorrar, bInstalar, ayudaInstalar, entradaRespaldo);
   mas.append(masResumen, masPanel);
   barra.append(titulo, lista, abrir, mas, copiar, entrada);
 
@@ -396,6 +398,11 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
       avisar(`Se borró «${nombre}».`);
       await abrirValor(`e:${EJEMPLO_INICIAL}`);
     });
+  });
+  bMicrofono.addEventListener("click", () => {
+    cerrarMas();
+    repro.pause();
+    abrirPruebaMicrofono(raiz, almacenLocal);
   });
   // Instalar (Chrome y Edge ofrecen el aviso; Safari se hace desde su menú).
   let ofertaInstalar: (Event & { prompt(): Promise<unknown> }) | null = null;
