@@ -6,7 +6,7 @@
  *
  * El sonido se programa con la hora del reloj de audio (`when`): así el ritmo es exacto y no depende de cuándo corra el código.
  */
-import { DEFAULT_BASS, SAMPLE_NOTES, SAMPLE_RATE, fileNameOf, pick } from "./piano-mapping";
+import { SAMPLE_NOTES, SAMPLE_RATE, fileNameOf, pick } from "./piano-mapping";
 
 /** Cuánto tarda en apagarse una nota al soltarla (constante de tiempo, segundos). */
 export const RELEASE_SECONDS = 0.18;
@@ -64,7 +64,8 @@ export class PianoPlayer implements Sink {
   /** Silenciado: las notas no suenan (y lo que sonaba se apaga). */
   private mutedNow = false;
   /** Nivel de graves (0 completos, 1 suaves, 2 mínimos); vale para las notas que se toquen de ahora en más. */
-  bass = DEFAULT_BASS;
+  /** Los graves suenan completos (el ajuste de graves del Pixel se sacó en la web). */
+  readonly bass = 0;
   loaded = 0;
   readonly total = SAMPLE_NOTES.length * 2;
 

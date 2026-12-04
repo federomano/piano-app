@@ -120,7 +120,7 @@ body {
 :root {
   --ab: "Archivo Black", "Arial Black", sans-serif;
   --pm: "IBM Plex Mono", ui-monospace, monospace;
-  --pw: min(720px, calc(100vw - 325px));
+  --pw: min(580px, calc(100vw - 325px));
   --bh: 68px;
   --fila: 30px;
   --fs: 15px;
@@ -175,14 +175,12 @@ body {
 .solapa:focus-visible,
 .progreso:focus-visible,
 .fader:focus-visible,
-.check:focus-visible,
-.opcion:focus-visible {
+.check:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
 }
 
 .columna .check:focus-visible,
-.columna .opcion:focus-visible,
 .columna .fader:focus-visible {
   outline-color: #000;
 }
@@ -288,7 +286,7 @@ body {
 
 .columnas {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   min-height: 100%;
 }
 
@@ -314,7 +312,6 @@ body {
 .c-manos { background: #9cc8ff; }
 .c-metro { background: #ffb3c7; }
 .c-lectura { background: #a8e6b0; }
-.c-sonido { background: #cdb8ff; }
 
 .valor-tempo {
   font: 400 calc(var(--fs) * 2) var(--ab);
@@ -365,8 +362,7 @@ body {
   font: 600 12px var(--pm);
 }
 
-.check,
-.opcion {
+.check {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -393,22 +389,6 @@ body {
   background: #000;
 }
 
-.opciones {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.opcion {
-  padding: 0 8px;
-  border: 2px solid #000;
-}
-
-.opcion[aria-checked="true"] {
-  color: #fff;
-  background: #000;
-}
-
 /* Dedo: botones y filas de buen tamaño. */
 @media (pointer: coarse) {
   :root {
@@ -426,7 +406,7 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .c-tempo {
-    grid-row: span 2;
+    grid-row: span 3;
   }
 }
 
@@ -457,8 +437,7 @@ body {
     padding-top: 4px;
     padding-bottom: 4px;
   }
-  .check,
-  .opcion {
+  .check {
     gap: 6px;
   }
   .contador {

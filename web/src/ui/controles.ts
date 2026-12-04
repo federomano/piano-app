@@ -1,6 +1,6 @@
 /*
  * Los controles del diseño N4 «Brutal» (PIA-93): la barra de abajo (reiniciar, play, contador con línea de progreso,
- * repetir, volumen) y el panel de ajustes a la derecha (Tempo, Manos, Metrónomo, Lectura, Sonido) con su solapa.
+ * repetir, volumen) y el panel de ajustes a la derecha (Tempo, Manos, Metrónomo, Lectura) con su solapa.
  * Solo arma la pantalla y avisa lo que se toca; lo que hace cada cosa lo decide app.ts.
  */
 import { type Ajustes, type AjustesStore, SPEED_MAX, SPEED_MIN, SPEED_STEP } from "../ajustes";
@@ -53,7 +53,6 @@ export class Controles {
   private readonly bpmMetro: HTMLElement;
   private readonly fader: Fader;
   private readonly checks = new Map<keyof Ajustes, HTMLButtonElement>();
-  private readonly graves: HTMLButtonElement[] = [];
   private baseBpm = 120;
   private textoContador = "";
   private cargando: string | null = null;
@@ -141,26 +140,6 @@ export class Controles {
     columnas.appendChild(this.columna("metro", "Metrónomo", [this.check("metronome", "Activado"), this.check("countIn", "Cuenta"), this.bpmMetro]));
     columnas.appendChild(this.columna("lectura", "Lectura", [this.check("names", "Nombres"), this.check("fingers", "Dedos")]));
 
-    // Sonido
-    const etiquetaGraves = document.createElement("div");
-    etiquetaGraves.className = "nota-mono";
-    etiquetaGraves.textContent = "Graves";
-    const grupo = document.createElement("div");
-    grupo.className = "opciones";
-    grupo.setAttribute("role", "radiogroup");
-    grupo.setAttribute("aria-label", "Graves");
-    (["Completos", "Suaves", "Mínimos"] as const).forEach((texto, i) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "opcion";
-      b.setAttribute("role", "radio");
-      b.textContent = texto;
-      b.addEventListener("click", () => store.set({ bass: i as 0 | 1 | 2 }));
-      this.graves.push(b);
-      grupo.appendChild(b);
-    });
-    columnas.appendChild(this.columna("sonido", "Sonido", [etiquetaGraves, grupo]));
-
     this.panel.appendChild(columnas);
     this.conjunto = document.createElement("div");
     this.conjunto.className = "conjunto";
@@ -211,7 +190,6 @@ export class Controles {
   /** Pone en pantalla los ajustes. */
   sync(a: Readonly<Ajustes>): void {
     for (const [k, b] of this.checks) b.setAttribute("aria-checked", String(a[k]));
-    this.graves.forEach((b, i) => b.setAttribute("aria-checked", String(a.bass === i)));
     this.fader.set(a.speed);
     this.valorTempo.textContent = `${a.speed}%`;
     this.bVolumen.innerHTML = a.muted ? ICONOS.silencio : ICONOS.volumen;

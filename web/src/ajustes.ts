@@ -1,5 +1,5 @@
 /*
- * Los ajustes de la app (PIA-93): velocidad, manos, metrónomo, lectura, graves, silencio y si el panel está abierto.
+ * Los ajustes de la app (PIA-93): velocidad, manos, metrónomo, lectura, silencio y si el panel está abierto.
  * Se guardan en este dispositivo (cada dispositivo tiene los suyos) y se recuerdan al volver a abrir.
  */
 export interface Ajustes {
@@ -11,8 +11,6 @@ export interface Ajustes {
   countIn: boolean;
   names: boolean;
   fingers: boolean;
-  /** Nivel de graves: 0 completos, 1 suaves, 2 mínimos. */
-  bass: 0 | 1 | 2;
   /** Notas silenciadas (el metrónomo sigue). */
   muted: boolean;
   panelOpen: boolean;
@@ -30,7 +28,6 @@ export const DEFAULTS: Readonly<Ajustes> = {
   countIn: false,
   names: false,
   fingers: false,
-  bass: 1,
   muted: false,
   panelOpen: false,
 };
@@ -66,7 +63,6 @@ export function parseAjustes(text: string | null): Ajustes {
   for (const k of ["right", "left", "metronome", "countIn", "names", "fingers", "muted", "panelOpen"] as const) {
     if (typeof o[k] === "boolean") out[k] = o[k];
   }
-  if (o.bass === 0 || o.bass === 1 || o.bass === 2) out.bass = o.bass;
   return out;
 }
 

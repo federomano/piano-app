@@ -24,16 +24,16 @@ describe("ajustes", () => {
     expect(parseAjustes(null)).toEqual(DEFAULTS);
     expect(parseAjustes("{no es json")).toEqual(DEFAULTS);
     expect(parseAjustes("[1,2]")).toEqual(DEFAULTS);
-    expect(parseAjustes(JSON.stringify({ speed: "rápido", bass: 7, right: "sí" }))).toEqual(DEFAULTS);
+    expect(parseAjustes(JSON.stringify({ speed: "rápido", right: "sí" }))).toEqual(DEFAULTS);
   });
 
   it("recuerda lo guardado, y el panel arranca cerrado la primera vez", () => {
     const mem = new Memoria();
     const a = new AjustesStore(mem);
     expect(a.get().panelOpen).toBe(false);
-    a.set({ speed: 60, left: false, panelOpen: true, bass: 2 });
+    a.set({ speed: 60, left: false, panelOpen: true });
     const b = new AjustesStore(mem);
-    expect(b.get()).toMatchObject({ speed: 60, left: false, panelOpen: true, bass: 2, right: true });
+    expect(b.get()).toMatchObject({ speed: 60, left: false, panelOpen: true, right: true });
   });
 
   it("avisa solo de lo que cambió, y no avisa si no cambió nada", () => {

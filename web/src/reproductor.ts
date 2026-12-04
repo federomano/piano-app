@@ -71,10 +71,9 @@ export class Reproductor {
     this.onChange?.();
   }
 
-  /** Pasa los ajustes al sonido: velocidad, manos, metrónomo, graves y silencio. */
+  /** Pasa los ajustes al sonido: velocidad, manos, metrónomo y silencio. */
   aplicar(a: Readonly<Ajustes>): void {
     this.ajustes = a;
-    this.player.bass = a.bass;
     this.player.muted = a.muted;
     const t = this.transport;
     if (!t) return;
