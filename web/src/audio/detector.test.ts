@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { analizar, Detector, HOP, hzDeMidi, necesarias, nombreDeNota, RIVALS, SeguidorDeConjunto, WINDOW } from "./detector";
+import { analizar, Detector, EXTRAS_SEGUIDOS, HOP, hzDeMidi, necesarias, nombreDeNota, RIVALS, SeguidorDeConjunto, WINDOW } from "./detector";
 
 const RATE = 44100;
 
@@ -104,7 +104,7 @@ describe("detector de conjuntos (acordes y dos manos)", () => {
     expect(analizar(new Float32Array(WINDOW), RATE).detectarConjunto([60, 64, 67]).cuantas).toBe(0);
   });
   it("cuántas notas hacen falta según el criterio", () => {
-    expect([2, 3, 4, 6].map((n) => necesarias(n, "todas"))).toEqual([2, 3, 4, 6]);
+    expect([2, 3, 4, 6].map((n) => necesarias(n, "exacto"))).toEqual([2, 3, 4, 6]);
     expect([2, 3, 4, 6].map((n) => necesarias(n, "mayoria"))).toEqual([2, 2, 3, 4]);
   });
   it("límite conocido: tocar solo la grave de una octava da por tocada la octava", () => {
@@ -113,25 +113,66 @@ describe("detector de conjuntos (acordes y dos manos)", () => {
   });
 });
 
+describe("notas de más (criterio exacto)", () => {
+  const extras = (tocadas: number[], esperadas: number[]) => analizar(mezcla(...tocadas.map((m) => nota(m))), RATE).extras(esperadas);
+
+  it("el acorde justo no tiene notas de más", () => {
+    expect(extras([60, 64, 67], [60, 64, 67])).toEqual([]);
+  });
+  it("encuentra una nota que se tocó de más", () => {
+    expect(extras([60, 64, 67], [60, 64])).toContain(67);
+    expect(extras([60, 67], [60])).toContain(67);
+    expect(extras([55, 59, 62, 72], [55, 59, 62])).toContain(72);
+  });
+  it("los armónicos de las esperadas no cuentan como notas de más", () => {
+    expect(extras([48], [48])).toEqual([]);
+    expect(extras([60], [60])).toEqual([]);
+  });
+  it("el silencio no tiene notas de más", () => {
+    expect(analizar(new Float32Array(WINDOW), RATE).extras([60, 64])).toEqual([]);
+  });
+});
+
 describe("SeguidorDeConjunto", () => {
   const r = (notas: number[], suenan: boolean[]) => ({ notas, suenan, cuantas: suenan.filter(Boolean).length });
   it("acepta un acorde arpegiado rápido", () => {
-    const s = new SeguidorDeConjunto([60, 64, 67], "todas", 350);
+    const s = new SeguidorDeConjunto([60, 64, 67], "exacto", 350);
     expect(s.actualizar(r([60, 64, 67], [true, false, false]), 0)).toBe(false);
     expect(s.actualizar(r([60, 64, 67], [true, true, false]), 120)).toBe(false);
     expect(s.actualizar(r([60, 64, 67], [false, true, true]), 240)).toBe(true);
   });
   it("no junta notas que se tocaron muy separadas", () => {
-    const s = new SeguidorDeConjunto([60, 64], "todas", 350);
+    const s = new SeguidorDeConjunto([60, 64], "exacto", 350);
     s.actualizar(r([60, 64], [true, false]), 0);
     expect(s.actualizar(r([60, 64], [false, true]), 800)).toBe(false);
+  });
+  it("en «exacto» una nota de más seguida impide darlo por tocado; en «mayoría» no se mira", () => {
+    const exacto = new SeguidorDeConjunto([60, 64], "exacto");
+    const mayoria = new SeguidorDeConjunto([60, 64], "mayoria");
+    const historia: boolean[] = [];
+    let ultimoMayoria = false;
+    for (let i = 0; i < EXTRAS_SEGUIDOS; i++) {
+      const paso = { ...r([60, 64], [true, true]), extras: [67] };
+      historia.push(exacto.actualizar(paso, i * 60));
+      ultimoMayoria = mayoria.actualizar(paso, i * 60);
+    }
+    // Hasta la 4.ª vez todavía podría ser un ruido suelto; a la 5.ª seguida, es una nota tocada de más.
+    expect(historia).toEqual([true, true, true, true, false]);
+    expect(exacto.deMas(300)).toEqual([67]);
+    expect(ultimoMayoria).toBe(true);
+    expect(mayoria.deMas(300)).toEqual([]);
+  });
+  it("una nota de más suelta (un solo análisis) se descarta", () => {
+    const s = new SeguidorDeConjunto([60, 64], "exacto");
+    s.actualizar({ ...r([60, 64], [true, true]), extras: [67] }, 0);
+    expect(s.actualizar({ ...r([60, 64], [true, true]), extras: [] }, 60)).toBe(true);
   });
   it("con «mayoría» alcanzan 2 de 3, y se puede reiniciar", () => {
     const s = new SeguidorDeConjunto([60, 64, 67], "mayoria");
     expect(s.actualizar(r([60, 64, 67], [true, false, true]), 0)).toBe(true);
     s.reiniciar();
     expect(s.tocado(10)).toBe(false);
-    expect(new SeguidorDeConjunto([], "todas").tocado(0)).toBe(false);
+    expect(new SeguidorDeConjunto([], "exacto").tocado(0)).toBe(false);
   });
 });
 
@@ -212,7 +253,7 @@ describe.skipIf(tomas.length === 0)("detector: banco real de audios", () => {
     expect(falsas.length, `falsas alarmas: ${falsas} de ${negativos}`).toBeLessThanOrEqual(negativos / 100);
   });
 
-  it("acordes, quintas, octavas y dos manos: 90% con «mayoría» y 70% con «todas», y nada con silencio", () => {
+  it("acordes, quintas, octavas y dos manos: 90% con «mayoría» y 70% con «exacto», y nada con silencio", () => {
     const conjuntos = tomas.filter((t) => t.expected.length === 1 && (t.expected[0]?.length ?? 0) > 1);
     let total = 0;
     let todas = 0;
@@ -224,7 +265,7 @@ describe.skipIf(tomas.length === 0)("detector: banco real de audios", () => {
       for (const demora of [0.2, 0.35, 0.5, 0.8]) {
         const r = analizar(ventanaQueTerminaEn(x, inicio + Math.trunc(demora * RATE)), RATE).detectarConjunto(notas);
         total++;
-        if (r.cuantas >= necesarias(notas.length, "todas")) todas++;
+        if (r.cuantas >= necesarias(notas.length, "exacto")) todas++;
         if (r.cuantas >= necesarias(notas.length, "mayoria")) mayoria++;
       }
     }
@@ -237,6 +278,42 @@ describe.skipIf(tomas.length === 0)("detector: banco real de audios", () => {
         const r = analizar(ventanaQueTerminaEn(x, Math.trunc((s + 0.19) * RATE)), RATE).detectarConjunto([60, 64, 67]);
         expect(r.cuantas, `${toma.id}@${s}`).toBe(0);
       }
+    }
+  });
+
+  it("criterio exacto: ninguna falsa nota de más, y las que se tocan de más se encuentran", () => {
+    const rachas = (x: Float32Array, desde: number, esperadas: number[]): number[] => {
+      const racha = new Map<number, number>();
+      const max = new Map<number, number>();
+      for (let fin = desde; fin < desde + 1.5 * RATE && fin <= x.length; fin += HOP) {
+        const sobran = new Set(analizar(ventanaQueTerminaEn(x, fin), RATE).extras(esperadas));
+        for (const m of sobran) {
+          racha.set(m, (racha.get(m) ?? 0) + 1);
+          max.set(m, Math.max(max.get(m) ?? 0, racha.get(m) as number));
+        }
+        for (const m of [...racha.keys()]) if (!sobran.has(m)) racha.delete(m);
+      }
+      return [...max].filter(([, v]) => v >= EXTRAS_SEGUIDOS).map(([m]) => m);
+    };
+    const falsas: string[] = [];
+    for (const toma of tomas.filter((t) => t.expected.length === 1 && (t.id.startsWith("nota-") || (t.expected[0]?.length ?? 0) > 1))) {
+      const x = leerWav(toma.id);
+      const r = rachas(x, inicioDe(x) + Math.trunc(0.3 * RATE), toma.expected[0] as number[]);
+      if (r.length > 0) falsas.push(`${toma.id}: ${r.map(nombreDeNota)}`);
+    }
+    expect(falsas, "notas de más que no se tocaron").toEqual([]);
+    // Se esperan menos notas de las que suenan: la que sobra tiene que aparecer.
+    const casos: [string, number[], number][] = [
+      ["acorde-do-mayor", [60, 64], 67],
+      ["quinta-do3-sol3", [48], 55],
+      ["quinta-do4-sol4", [60], 67],
+      ["acorde-la-menor", [57, 60], 64],
+      ["acorde-fa-mayor", [53, 57], 60],
+      ["acorde-sol-mayor", [55, 59], 62],
+    ];
+    for (const [id, esperadas, sobra] of casos) {
+      const x = leerWav(id);
+      expect(rachas(x, inicioDe(x) + Math.trunc(0.3 * RATE), esperadas), `${id}: falta encontrar ${nombreDeNota(sobra)}`).toContain(sobra);
     }
   });
 

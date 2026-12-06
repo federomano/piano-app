@@ -78,14 +78,14 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   const listaCriterio = el("select");
   listaCriterio.setAttribute("aria-label", "Criterio");
   listaCriterio.append(
-    Object.assign(document.createElement("option"), { value: "todas", textContent: "Hacen falta todas" }),
+    Object.assign(document.createElement("option"), { value: "exacto", textContent: "Exacto: todas y ninguna de más" }),
     Object.assign(document.createElement("option"), { value: "mayoria", textContent: "Alcanza con la mayoría" }),
   );
   filaNotas.appendChild(listaCriterio);
   etNota.appendChild(filaNotas);
   const luzNota = el("div", "mic-luz", "No suena");
   const detalleNota = el("p", "mic-ayuda");
-  let seguidor = new SeguidorDeConjunto([], "todas");
+  let seguidor = new SeguidorDeConjunto([], "exacto");
   const notasElegidas = (): number[] => [...new Set(listasNota.map((l) => l.value).filter((v) => v !== "").map(Number))];
   const alCambiarNotas = (): void => {
     seguidor = new SeguidorDeConjunto(notasElegidas(), listaCriterio.value as Criterio);
@@ -143,12 +143,21 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
       return;
     }
     // La compuerta también cuenta: con la entrada en silencio no se da nada por detectado.
-    const r = analizar(ventana, captura.sampleRate).detectarConjunto(notas);
+    const espectro = analizar(ventana, captura.sampleRate);
+    const r = espectro.detectarConjunto(notas);
     if (!abierta) r.suenan = r.suenan.map(() => false);
-    const tocado = seguidor.actualizar({ ...r, cuantas: r.suenan.filter(Boolean).length }, t);
+    const extras = abierta && seguidor.criterio === "exacto" ? espectro.extras(notas) : [];
+    const tocado = seguidor.actualizar({ ...r, extras, cuantas: r.suenan.filter(Boolean).length }, t);
+    const demas = seguidor.deMas(t);
     const vistas = seguidor.vistas(t);
     const nombres = vistas.map(nombreDeNota).join(" ");
-    luzNota.textContent = tocado ? `Suena ${nombres}` : vistas.length > 0 ? `Faltan notas · se oyen ${nombres}` : "No suena";
+    luzNota.textContent = tocado
+      ? `Suena ${nombres}`
+      : demas.length > 0
+        ? `Suenan de más: ${demas.map(nombreDeNota).join(" ")}`
+        : vistas.length > 0
+          ? `Faltan notas · se oyen ${nombres}`
+          : "No suena";
     luzNota.classList.toggle("on", tocado);
     detalleNota.textContent = `${vistas.length} de ${notas.length} notas (hacen falta ${necesarias(notas.length, seguidor.criterio)}). Se cuentan las que sonaron en el último tercio de segundo.`;
   };

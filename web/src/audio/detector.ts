@@ -21,6 +21,15 @@ export const MIN_SCORE = 2;
 export const MARGIN = 0.15;
 /** Diferencias en semitonos con las notas con las que se confunde: octavas, vecinas, quintas y cuartas. */
 export const RIVALS: readonly number[] = [-12, 12, -1, 1, -2, 2, -7, 7, -5, 5];
+/** Rango en el que se buscan notas de más (Do3 a Do7). */
+export const EXTRAS_DESDE = 48;
+export const EXTRAS_HASTA = 96;
+/** Cuántos análisis seguidos tiene que aparecer una nota de más para darla por tocada (descarta falsas alarmas sueltas). */
+export const EXTRAS_SEGUIDOS = 5;
+/** Puntaje mínimo (más exigente que el de las esperadas) para dar una nota de más por tocada: las notas tocadas de verdad sacan 5 o más; los ruidos sueltos, menos. */
+export const MIN_SCORE_EXTRAS = 4;
+/** Hasta qué armónico de una nota esperada se considera que «explica» la energía de otra nota. */
+export const EXPLICADOS = 24;
 export const LOWEST_MIDI = 21;
 export const HIGHEST_MIDI = 108;
 
@@ -44,16 +53,19 @@ export interface Deteccion {
 
 export interface ResultadoConjunto {
   notas: number[];
+  /** Notas que suenan sin estar esperadas (si se pidió buscarlas). */
+  extras?: number[];
   /** Para cada nota esperada (en el mismo orden): ¿suena? */
   suenan: boolean[];
   cuantas: number;
 }
 
-export type Criterio = "todas" | "mayoria";
+/** «exacto»: suenan todas las esperadas y ninguna de más. «mayoria»: alcanza con más de la mitad de las esperadas (y no se mira lo de más). */
+export type Criterio = "exacto" | "mayoria";
 
 /** Cuántas notas de un conjunto de `total` hacen falta para darlo por tocado. */
 export function necesarias(total: number, criterio: Criterio): number {
-  return criterio === "todas" ? total : Math.floor(total / 2) + 1;
+  return criterio === "exacto" ? total : Math.floor(total / 2) + 1;
 }
 
 /**
@@ -63,10 +75,12 @@ export function necesarias(total: number, criterio: Criterio): number {
  */
 export class SeguidorDeConjunto {
   private readonly vista = new Map<number, number>();
+  /** Para cada nota de más: en cuántos análisis seguidos apareció y cuándo fue la última vez. */
+  private readonly sobrantes = new Map<number, { seguidos: number; ultimo: number }>();
 
   constructor(
     readonly notas: readonly number[],
-    readonly criterio: Criterio = "todas",
+    readonly criterio: Criterio = "exacto",
     readonly toleranciaMs = 350,
   ) {}
 
@@ -75,6 +89,12 @@ export class SeguidorDeConjunto {
     resultado.notas.forEach((m, i) => {
       if (resultado.suenan[i]) this.vista.set(m, ahoraMs);
     });
+    const ahora = new Set(resultado.extras ?? []);
+    for (const m of ahora) {
+      const previo = this.sobrantes.get(m);
+      this.sobrantes.set(m, { seguidos: (previo?.seguidos ?? 0) + 1, ultimo: ahoraMs });
+    }
+    for (const m of [...this.sobrantes.keys()]) if (!ahora.has(m)) this.sobrantes.delete(m);
     return this.tocado(ahoraMs);
   }
 
@@ -82,12 +102,21 @@ export class SeguidorDeConjunto {
     return this.notas.filter((m) => ahoraMs - (this.vista.get(m) ?? -Infinity) <= this.toleranciaMs);
   }
 
+  /** Notas de más confirmadas (aparecieron en varios análisis seguidos). */
+  deMas(ahoraMs: number): number[] {
+    if (this.criterio !== "exacto") return [];
+    return [...this.sobrantes].filter(([, v]) => v.seguidos >= EXTRAS_SEGUIDOS && ahoraMs - v.ultimo <= this.toleranciaMs).map(([m]) => m);
+  }
+
   tocado(ahoraMs: number): boolean {
-    return this.notas.length > 0 && this.vistas(ahoraMs).length >= necesarias(this.notas.length, this.criterio);
+    if (this.notas.length === 0) return false;
+    if (this.vistas(ahoraMs).length < necesarias(this.notas.length, this.criterio)) return false;
+    return this.deMas(ahoraMs).length === 0;
   }
 
   reiniciar(): void {
     this.vista.clear();
+    this.sobrantes.clear();
   }
 }
 
@@ -95,6 +124,58 @@ export const hzDeMidi = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
 
 /** El espectro de un tramo de audio, listo para consultar varias notas sin repetir la cuenta. */
 export class Espectro {
+  /**
+   * Puntaje de una nota «sin contar lo que ya explican las notas esperadas»: se saltean los armónicos de `m` que caen sobre
+   * un armónico (hasta el 24.º) de alguna nota esperada, porque esa energía puede venir de ellas. Devuelve 0 si quedan menos
+   * de 2 armónicos propios.
+   */
+  puntajePropio(m: number, esperadas: readonly number[]): number {
+    const f0 = hzDeMidi(m);
+    const nyquist = this.hzPorBin * (this.magnitud.length - 1);
+    const tol = 2 ** (TOLERANCE_CENTS / 1200);
+    let suma = 0;
+    let pesos = 0;
+    let propios = 0;
+    for (let h = 1; h <= HARMONICS; h++) {
+      const f = f0 * h;
+      const explicado = esperadas.some((e) => {
+        const r = f / hzDeMidi(e);
+        const k = Math.round(r);
+        return k >= 1 && k <= EXPLICADOS && r <= k * tol && r >= k / tol;
+      });
+      if (explicado) continue;
+      propios++;
+      const l = f > nyquist * 0.9 ? 0 : Math.log(Math.max(this.banda(f) / this.base, 1));
+      const w = h === 1 && m >= FUNDAMENTAL_FROM_MIDI ? FUNDAMENTAL_WEIGHT : 1;
+      suma += w * l;
+      pesos += w;
+    }
+    return propios >= 2 ? suma / pesos : 0;
+  }
+
+  /**
+   * Notas que suenan sin estar entre las esperadas (para el criterio exacto). Mira de Do3 a Do7. Una suena de más si, sin
+   * contar lo que explican las esperadas, tiene puntaje suficiente y le gana a las notas parecidas que no son esperadas.
+   */
+  extras(esperadas: readonly number[]): number[] {
+    const propias = new Set(esperadas);
+    const sobran: number[] = [];
+    for (let m = EXTRAS_DESDE; m <= EXTRAS_HASTA; m++) {
+      // Las notas a un semitono de una esperada no se juzgan: con un piano apenas desafinado se confunden con ella.
+      if (propias.has(m) || propias.has(m - 1) || propias.has(m + 1)) continue;
+      const puntaje = this.puntajePropio(m, esperadas);
+      if (puntaje < MIN_SCORE_EXTRAS) continue;
+      let rival = 0;
+      for (const d of RIVALS) {
+        const r = m + d;
+        if (propias.has(r) || r < LOWEST_MIDI || r > HIGHEST_MIDI) continue;
+        rival = Math.max(rival, this.puntajePropio(r, esperadas));
+      }
+      if (puntaje >= rival + MARGIN) sobran.push(m);
+    }
+    return sobran;
+  }
+
   /** Verifica a la vez un conjunto de notas esperadas (un acorde, o las dos manos). */
   detectarConjunto(notas: readonly number[]): ResultadoConjunto {
     const todas = new Set(notas);
