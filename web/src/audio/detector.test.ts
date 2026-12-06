@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { analizar, Detector, HOP, hzDeMidi, nombreDeNota, RIVALS, WINDOW } from "./detector";
+import { analizar, Detector, HOP, hzDeMidi, necesarias, nombreDeNota, RIVALS, SeguidorDeConjunto, WINDOW } from "./detector";
 
 const RATE = 44100;
 
@@ -85,6 +85,56 @@ describe("detector en vivo", () => {
   });
 });
 
+describe("detector de conjuntos (acordes y dos manos)", () => {
+  const conjunto = (notas: number[], esperadas: number[]) => analizar(mezcla(...notas.map((m) => nota(m))), RATE).detectarConjunto(esperadas);
+
+  it("un acorde completo suena completo", () => {
+    expect(conjunto([60, 64, 67], [60, 64, 67]).suenan).toEqual([true, true, true]);
+  });
+  it("una quinta se detecta aunque cada nota sea «rival» de la otra", () => {
+    expect(analizar(mezcla(nota(60), nota(67)), RATE).detectar(60).suena).toBe(false); // sola, la quinta confunde
+    expect(conjunto([60, 67], [60, 67]).suenan).toEqual([true, true]);
+  });
+  it("se nota cuando falta una nota del acorde", () => {
+    const r = conjunto([60, 67], [60, 64, 67]);
+    expect(r.suenan).toEqual([true, false, true]);
+    expect(r.cuantas).toBe(2);
+  });
+  it("el silencio no da ninguna", () => {
+    expect(analizar(new Float32Array(WINDOW), RATE).detectarConjunto([60, 64, 67]).cuantas).toBe(0);
+  });
+  it("cuántas notas hacen falta según el criterio", () => {
+    expect([2, 3, 4, 6].map((n) => necesarias(n, "todas"))).toEqual([2, 3, 4, 6]);
+    expect([2, 3, 4, 6].map((n) => necesarias(n, "mayoria"))).toEqual([2, 2, 3, 4]);
+  });
+  it("límite conocido: tocar solo la grave de una octava da por tocada la octava", () => {
+    // El 2.º armónico de Do3 cae justo sobre Do4: con las dos esperadas, no hay forma de separarlas.
+    expect(conjunto([48], [48, 60]).suenan).toEqual([true, true]);
+  });
+});
+
+describe("SeguidorDeConjunto", () => {
+  const r = (notas: number[], suenan: boolean[]) => ({ notas, suenan, cuantas: suenan.filter(Boolean).length });
+  it("acepta un acorde arpegiado rápido", () => {
+    const s = new SeguidorDeConjunto([60, 64, 67], "todas", 350);
+    expect(s.actualizar(r([60, 64, 67], [true, false, false]), 0)).toBe(false);
+    expect(s.actualizar(r([60, 64, 67], [true, true, false]), 120)).toBe(false);
+    expect(s.actualizar(r([60, 64, 67], [false, true, true]), 240)).toBe(true);
+  });
+  it("no junta notas que se tocaron muy separadas", () => {
+    const s = new SeguidorDeConjunto([60, 64], "todas", 350);
+    s.actualizar(r([60, 64], [true, false]), 0);
+    expect(s.actualizar(r([60, 64], [false, true]), 800)).toBe(false);
+  });
+  it("con «mayoría» alcanzan 2 de 3, y se puede reiniciar", () => {
+    const s = new SeguidorDeConjunto([60, 64, 67], "mayoria");
+    expect(s.actualizar(r([60, 64, 67], [true, false, true]), 0)).toBe(true);
+    s.reiniciar();
+    expect(s.tocado(10)).toBe(false);
+    expect(new SeguidorDeConjunto([], "todas").tocado(0)).toBe(false);
+  });
+});
+
 describe("nombreDeNota", () => {
   it("usa Do central = Do4", () => {
     expect(nombreDeNota(60)).toBe("Do4");
@@ -160,6 +210,34 @@ describe.skipIf(tomas.length === 0)("detector: banco real de audios", () => {
     }
     expect(halladas / positivos, `detectó ${halladas} de ${positivos}. Fallas: ${perdidas}`).toBeGreaterThanOrEqual(0.9);
     expect(falsas.length, `falsas alarmas: ${falsas} de ${negativos}`).toBeLessThanOrEqual(negativos / 100);
+  });
+
+  it("acordes, quintas, octavas y dos manos: 90% con «mayoría» y 70% con «todas», y nada con silencio", () => {
+    const conjuntos = tomas.filter((t) => t.expected.length === 1 && (t.expected[0]?.length ?? 0) > 1);
+    let total = 0;
+    let todas = 0;
+    let mayoria = 0;
+    for (const toma of conjuntos) {
+      const x = leerWav(toma.id);
+      const notas = toma.expected[0] as number[];
+      const inicio = inicioDe(x);
+      for (const demora of [0.2, 0.35, 0.5, 0.8]) {
+        const r = analizar(ventanaQueTerminaEn(x, inicio + Math.trunc(demora * RATE)), RATE).detectarConjunto(notas);
+        total++;
+        if (r.cuantas >= necesarias(notas.length, "todas")) todas++;
+        if (r.cuantas >= necesarias(notas.length, "mayoria")) mayoria++;
+      }
+    }
+    expect(conjuntos.length).toBeGreaterThanOrEqual(7);
+    expect(mayoria / total, `mayoría ${mayoria}/${total}`).toBeGreaterThanOrEqual(0.9);
+    expect(todas / total, `todas ${todas}/${total}`).toBeGreaterThanOrEqual(0.7);
+    for (const toma of tomas.filter((t) => t.expected.length === 0)) {
+      const x = leerWav(toma.id);
+      for (const s of [0.7, 1.7, 2.7, 3.7]) {
+        const r = analizar(ventanaQueTerminaEn(x, Math.trunc((s + 0.19) * RATE)), RATE).detectarConjunto([60, 64, 67]);
+        expect(r.cuantas, `${toma.id}@${s}`).toBe(0);
+      }
+    }
   });
 
   it("sigue las melodías: cada nota aparece y las que no están casi no", () => {

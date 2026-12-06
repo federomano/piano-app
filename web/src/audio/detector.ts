@@ -42,10 +42,66 @@ export interface Deteccion {
   rival: number;
 }
 
+export interface ResultadoConjunto {
+  notas: number[];
+  /** Para cada nota esperada (en el mismo orden): ¿suena? */
+  suenan: boolean[];
+  cuantas: number;
+}
+
+export type Criterio = "todas" | "mayoria";
+
+/** Cuántas notas de un conjunto de `total` hacen falta para darlo por tocado. */
+export function necesarias(total: number, criterio: Criterio): number {
+  return criterio === "todas" ? total : Math.floor(total / 2) + 1;
+}
+
+/**
+ * Sigue un conjunto de notas esperadas a lo largo del tiempo: cada nota que se oye queda «vista» durante `toleranciaMs`, así
+ * un acorde arpegiado rápido (notas con un pequeño desfase) también cuenta. El conjunto se da por tocado cuando hay las notas
+ * necesarias vistas a la vez.
+ */
+export class SeguidorDeConjunto {
+  private readonly vista = new Map<number, number>();
+
+  constructor(
+    readonly notas: readonly number[],
+    readonly criterio: Criterio = "todas",
+    readonly toleranciaMs = 350,
+  ) {}
+
+  /** Anota lo que se oye en el instante `ahoraMs`. Devuelve si el conjunto está tocado. */
+  actualizar(resultado: ResultadoConjunto, ahoraMs: number): boolean {
+    resultado.notas.forEach((m, i) => {
+      if (resultado.suenan[i]) this.vista.set(m, ahoraMs);
+    });
+    return this.tocado(ahoraMs);
+  }
+
+  vistas(ahoraMs: number): number[] {
+    return this.notas.filter((m) => ahoraMs - (this.vista.get(m) ?? -Infinity) <= this.toleranciaMs);
+  }
+
+  tocado(ahoraMs: number): boolean {
+    return this.notas.length > 0 && this.vistas(ahoraMs).length >= necesarias(this.notas.length, this.criterio);
+  }
+
+  reiniciar(): void {
+    this.vista.clear();
+  }
+}
+
 export const hzDeMidi = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
 
 /** El espectro de un tramo de audio, listo para consultar varias notas sin repetir la cuenta. */
 export class Espectro {
+  /** Verifica a la vez un conjunto de notas esperadas (un acorde, o las dos manos). */
+  detectarConjunto(notas: readonly number[]): ResultadoConjunto {
+    const todas = new Set(notas);
+    const suenan = notas.map((m) => this.detectar(m, todas).suena);
+    return { notas: [...notas], suenan, cuantas: suenan.filter(Boolean).length };
+  }
+
   constructor(
     private readonly magnitud: Float32Array,
     private readonly hzPorBin: number,
@@ -79,11 +135,16 @@ export class Espectro {
     return suma / pesos;
   }
 
-  detectar(midiEsperada: number): Deteccion {
+  /**
+   * `tambienEsperadas`: otras notas que también se esperan a la vez (un acorde). No cuentan como rivales de ésta, porque
+   * van a sonar juntas y es lo normal que haya energía en sus frecuencias.
+   */
+  detectar(midiEsperada: number, tambienEsperadas: ReadonlySet<number> = new Set()): Deteccion {
     const propio = this.puntaje(midiEsperada);
     let rival = 0;
     for (const d of RIVALS) {
       const m = midiEsperada + d;
+      if (tambienEsperadas.has(m)) continue;
       if (m >= LOWEST_MIDI && m <= HIGHEST_MIDI) rival = Math.max(rival, this.puntaje(m));
     }
     return { suena: propio >= MIN_SCORE && propio >= rival + MARGIN, puntaje: propio, rival };

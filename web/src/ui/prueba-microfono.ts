@@ -1,7 +1,7 @@
 /*
  * Pantalla «Probar micrófono» (PIA-95): elegir la entrada, ver el nivel moverse y ajustar la compuerta de ruido.
  */
-import { analizar, nombreDeNota } from "../audio/detector";
+import { analizar, nombreDeNota, necesarias, SeguidorDeConjunto, type Criterio } from "../audio/detector";
 import {
   Captura,
   DB_MIN,
@@ -62,14 +62,36 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   const lectura = el("p", "mic-lectura", "—");
   const luz = el("div", "mic-luz", "Silencio");
 
-  // Detector de la nota esperada (PIA-96): se elige una nota y se ve si el piano la está tocando.
-  const etNota = el("label", "mic-etiqueta", "Nota a detectar");
-  const listaNota = el("select");
-  for (let m = 36; m <= 96; m++) listaNota.appendChild(Object.assign(document.createElement("option"), { value: String(m), textContent: nombreDeNota(m) }));
-  listaNota.value = "60";
-  etNota.appendChild(listaNota);
+  // Detector de notas (PIA-96 y PIA-34): se eligen hasta 6 notas y se ve si el piano las está tocando.
+  const etNota = el("div", "mic-etiqueta", "Notas a detectar (una o varias a la vez)");
+  const filaNotas = el("div", "mic-notas");
+  const listasNota: HTMLSelectElement[] = [];
+  for (let i = 0; i < 6; i++) {
+    const l = el("select");
+    l.setAttribute("aria-label", `Nota ${i + 1}`);
+    l.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "—" }));
+    for (let m = 36; m <= 96; m++) l.appendChild(Object.assign(document.createElement("option"), { value: String(m), textContent: nombreDeNota(m) }));
+    l.value = i === 0 ? "60" : "";
+    listasNota.push(l);
+    filaNotas.appendChild(l);
+  }
+  const listaCriterio = el("select");
+  listaCriterio.setAttribute("aria-label", "Criterio");
+  listaCriterio.append(
+    Object.assign(document.createElement("option"), { value: "todas", textContent: "Hacen falta todas" }),
+    Object.assign(document.createElement("option"), { value: "mayoria", textContent: "Alcanza con la mayoría" }),
+  );
+  filaNotas.appendChild(listaCriterio);
+  etNota.appendChild(filaNotas);
   const luzNota = el("div", "mic-luz", "No suena");
   const detalleNota = el("p", "mic-ayuda");
+  let seguidor = new SeguidorDeConjunto([], "todas");
+  const notasElegidas = (): number[] => [...new Set(listasNota.map((l) => l.value).filter((v) => v !== "").map(Number))];
+  const alCambiarNotas = (): void => {
+    seguidor = new SeguidorDeConjunto(notasElegidas(), listaCriterio.value as Criterio);
+  };
+  for (const l of [...listasNota, listaCriterio]) l.addEventListener("change", alCambiarNotas);
+  alCambiarNotas();
   const etUmbral = el("label", "mic-etiqueta");
   const textoUmbral = el("span");
   const deslizador = el("input");
@@ -113,13 +135,22 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
     ultimoAnalisis = t;
     const ventana = captura.ventanaLarga();
     if (!ventana) return;
-    const midi = Number(listaNota.value);
-    const d = analizar(ventana, captura.sampleRate).detectar(midi);
+    const notas = seguidor.notas;
+    if (notas.length === 0) {
+      luzNota.textContent = "Elegí al menos una nota";
+      luzNota.classList.remove("on");
+      detalleNota.textContent = "";
+      return;
+    }
     // La compuerta también cuenta: con la entrada en silencio no se da nada por detectado.
-    const suena = d.suena && abierta;
-    luzNota.textContent = suena ? `Suena ${nombreDeNota(midi)}` : "No suena";
-    luzNota.classList.toggle("on", suena);
-    detalleNota.textContent = `Puntaje ${d.puntaje.toFixed(1)} (hace falta 2,0 y que supere a las notas parecidas, que sacan ${d.rival.toFixed(1)}).`;
+    const r = analizar(ventana, captura.sampleRate).detectarConjunto(notas);
+    if (!abierta) r.suenan = r.suenan.map(() => false);
+    const tocado = seguidor.actualizar({ ...r, cuantas: r.suenan.filter(Boolean).length }, t);
+    const vistas = seguidor.vistas(t);
+    const nombres = vistas.map(nombreDeNota).join(" ");
+    luzNota.textContent = tocado ? `Suena ${nombres}` : vistas.length > 0 ? `Faltan notas · se oyen ${nombres}` : "No suena";
+    luzNota.classList.toggle("on", tocado);
+    detalleNota.textContent = `${vistas.length} de ${notas.length} notas (hacen falta ${necesarias(notas.length, seguidor.criterio)}). Se cuentan las que sonaron en el último tercio de segundo.`;
   };
 
   let picoRetenido = DB_MIN;

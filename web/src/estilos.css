@@ -713,3 +713,14 @@ body {
 .mic-reintentar {
   align-self: flex-start;
 }
+
+.mic-notas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mic-notas select {
+  flex: 1 1 70px;
+  min-width: 0;
+}
