@@ -1,6 +1,7 @@
 /*
  * Pantalla «Probar micrófono» (PIA-95): elegir la entrada, ver el nivel moverse y ajustar la compuerta de ruido.
  */
+import { analizar, nombreDeNota } from "../audio/detector";
 import {
   Captura,
   DB_MIN,
@@ -61,6 +62,14 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   const lectura = el("p", "mic-lectura", "—");
   const luz = el("div", "mic-luz", "Silencio");
 
+  // Detector de la nota esperada (PIA-96): se elige una nota y se ve si el piano la está tocando.
+  const etNota = el("label", "mic-etiqueta", "Nota a detectar");
+  const listaNota = el("select");
+  for (let m = 36; m <= 96; m++) listaNota.appendChild(Object.assign(document.createElement("option"), { value: String(m), textContent: nombreDeNota(m) }));
+  listaNota.value = "60";
+  etNota.appendChild(listaNota);
+  const luzNota = el("div", "mic-luz", "No suena");
+  const detalleNota = el("p", "mic-ayuda");
   const etUmbral = el("label", "mic-etiqueta");
   const textoUmbral = el("span");
   const deslizador = el("input");
@@ -81,7 +90,7 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   bReintentar.type = "button";
   bReintentar.hidden = true;
 
-  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, estado, error, bReintentar);
+  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, etNota, luzNota, detalleNota, estado, error, bReintentar);
   fondo.appendChild(caja);
   raiz.appendChild(fondo);
 
@@ -98,6 +107,21 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
     guardar();
   });
 
+  let ultimoAnalisis = 0;
+  const detectarNota = (t: number, abierta: boolean): void => {
+    if (t - ultimoAnalisis < 60) return;
+    ultimoAnalisis = t;
+    const ventana = captura.ventanaLarga();
+    if (!ventana) return;
+    const midi = Number(listaNota.value);
+    const d = analizar(ventana, captura.sampleRate).detectar(midi);
+    // La compuerta también cuenta: con la entrada en silencio no se da nada por detectado.
+    const suena = d.suena && abierta;
+    luzNota.textContent = suena ? `Suena ${nombreDeNota(midi)}` : "No suena";
+    luzNota.classList.toggle("on", suena);
+    detalleNota.textContent = `Puntaje ${d.puntaje.toFixed(1)} (hace falta 2,0 y que supere a las notas parecidas, que sacan ${d.rival.toFixed(1)}).`;
+  };
+
   let picoRetenido = DB_MIN;
   let picoDesde = 0;
   const bucle = (t: number): void => {
@@ -113,6 +137,7 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
       lectura.textContent = `Nivel ${m.rmsDb <= DB_MIN ? "—" : m.rmsDb.toFixed(0)} dB · pico ${picoRetenido <= DB_MIN ? "—" : picoRetenido.toFixed(0)} dB${m.picoDb >= -1 ? " · ¡saturando! bajá el volumen de la entrada" : ""}`;
       luz.textContent = m.abierta ? "Sonido" : "Silencio";
       luz.classList.toggle("on", m.abierta);
+      detectarNota(t, m.abierta);
     }
     cuadro = requestAnimationFrame(bucle);
   };

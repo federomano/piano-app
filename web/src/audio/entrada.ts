@@ -6,6 +6,8 @@
 /** Piso del medidor: por debajo de esto se muestra como silencio. */
 export const DB_MIN = -90;
 
+import { WINDOW } from "./detector";
+
 /** Nivel de un bloque de muestras (-1 a 1) en dB respecto del máximo posible: valor eficaz (RMS) y pico. */
 export function nivelDeBloque(muestras: ArrayLike<number>): { rms: number; pico: number } {
   let suma = 0;
@@ -36,7 +38,7 @@ export class Compuerta {
   private abierta = false;
   private ultimoFuerteMs = 0;
 
-  constructor(umbralDb = -50, histeresisDb = 4, retencionMs = 150) {
+  constructor(umbralDb = -23, histeresisDb = 4, retencionMs = 150) {
     this.umbralDb = umbralDb;
     this.histeresisDb = histeresisDb;
     this.retencionMs = retencionMs;
@@ -124,6 +126,8 @@ export class Captura {
   private flujo: MediaStream | null = null;
   private contexto: AudioContext | null = null;
   private analizador: AnalyserNode | null = null;
+  private analizadorLargo: AnalyserNode | null = null;
+  private bufferLargo: Float32Array<ArrayBuffer> | null = null;
   private buffer: Float32Array<ArrayBuffer> | null = null;
   readonly compuerta = new Compuerta();
   estado: EstadoProcesado = { sinProcesar: true, activos: [] };
@@ -144,11 +148,30 @@ export class Captura {
     const analizador = contexto.createAnalyser();
     analizador.fftSize = 2048;
     analizador.smoothingTimeConstant = 0;
-    contexto.createMediaStreamSource(flujo).connect(analizador);
+    // Un segundo analizador con la ventana larga que necesita el detector de notas (PIA-96).
+    const largo = contexto.createAnalyser();
+    largo.fftSize = WINDOW;
+    largo.smoothingTimeConstant = 0;
+    const fuente = contexto.createMediaStreamSource(flujo);
+    fuente.connect(analizador);
+    fuente.connect(largo);
+    this.analizadorLargo = largo;
+    this.bufferLargo = new Float32Array(WINDOW);
     this.flujo = flujo;
     this.contexto = contexto;
     this.analizador = analizador;
     this.buffer = new Float32Array(analizador.fftSize);
+  }
+
+  get sampleRate(): number {
+    return this.contexto?.sampleRate ?? 44100;
+  }
+
+  /** Los últimos WINDOW datos de audio, para el detector de notas (null si no está capturando). */
+  ventanaLarga(): Float32Array | null {
+    if (!this.analizadorLargo || !this.bufferLargo) return null;
+    this.analizadorLargo.getFloatTimeDomainData(this.bufferLargo);
+    return this.bufferLargo;
   }
 
   /** Identificador de la entrada que quedó en uso. */
@@ -170,13 +193,15 @@ export class Captura {
     this.flujo = null;
     this.contexto = null;
     this.analizador = null;
+    this.analizadorLargo = null;
+    this.bufferLargo = null;
     this.buffer = null;
   }
 }
 
 export const UMBRAL_MIN = -80;
 export const UMBRAL_MAX = -10;
-export const UMBRAL_INICIAL = -50;
+export const UMBRAL_INICIAL = -23;
 
 export interface AjustesEntrada {
   deviceId: string;
