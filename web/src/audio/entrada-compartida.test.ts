@@ -65,4 +65,24 @@ describe("entrada compartida", () => {
     await e.usar(guardado({ deviceId: "viejo", umbralDb: -23, volumen: 0.5 }));
     expect(t.abrio).toEqual([""]);
   });
+
+  it("el paso directo del modo «Esperar» usa el volumen guardado y se vuelve a poner si la pantalla de prueba lo apaga", async () => {
+    simular();
+    const llamadas: Array<[boolean, number]> = [];
+    vi.spyOn(Captura.prototype, "escucharme").mockImplementation((a, v) => void llamadas.push([a, v]));
+    const e = new EntradaCompartida();
+    const almacen = guardado({ deviceId: "", umbralDb: -23, volumen: 0.3 });
+    await e.usar(almacen);
+    e.fijarMonitor(true, almacen);
+    e.captura.escucharme(false, 0); // la pantalla de prueba lo apaga al cerrarse
+    e.reaplicarMonitor(almacen);
+    expect(llamadas).toEqual([
+      [true, 0.3],
+      [false, 0],
+      [true, 0.3],
+    ]);
+    e.soltar();
+    e.reaplicarMonitor(almacen); // ya no hay modo «Esperar»: queda apagado
+    expect(llamadas[llamadas.length - 1]).toEqual([false, 0.3]);
+  });
 });

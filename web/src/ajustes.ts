@@ -16,6 +16,8 @@ export interface Ajustes {
   panelOpen: boolean;
   /** Cómo se decide que se tocó lo que espera el modo «Esperar» (PIA-33). */
   waitCriterion: "exacto" | "mayoria";
+  /** Con «Esperar» prendido, se oye lo que entra (el Casio por cable) a través de la app. */
+  waitMonitor: boolean;
 }
 
 export const SPEED_MIN = 10;
@@ -33,6 +35,7 @@ export const DEFAULTS: Readonly<Ajustes> = {
   muted: false,
   panelOpen: false,
   waitCriterion: "mayoria",
+  waitMonitor: true,
 };
 
 /** Velocidad válida más cercana: de 10 a 200, en pasos de 5. */
@@ -63,7 +66,7 @@ export function parseAjustes(text: string | null): Ajustes {
   if (typeof raw !== "object" || raw === null) return out;
   const o = raw as Record<string, unknown>;
   if (typeof o.speed === "number") out.speed = normalizeSpeed(o.speed);
-  for (const k of ["right", "left", "metronome", "countIn", "names", "fingers", "muted", "panelOpen"] as const) {
+  for (const k of ["right", "left", "metronome", "countIn", "names", "fingers", "muted", "panelOpen", "waitMonitor"] as const) {
     if (typeof o[k] === "boolean") out[k] = o[k];
   }
   if (o.waitCriterion === "exacto" || o.waitCriterion === "mayoria") out.waitCriterion = o.waitCriterion;

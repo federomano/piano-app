@@ -283,6 +283,7 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null,
     captura.escucharme(false, 0);
     if (abierta) compartida.soltar();
     else if (compartida.enUso === 0) captura.detener();
+    compartida.reaplicarMonitor(almacen); // si «Esperar» sigue prendido, vuelve a oírse
     document.removeEventListener("keydown", alTeclear, true);
     fondo.remove();
   };

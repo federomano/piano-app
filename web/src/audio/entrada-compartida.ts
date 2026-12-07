@@ -10,6 +10,8 @@ export const CLAVE_ENTRADA = "piano.mic";
 export class EntradaCompartida {
   readonly captura = new Captura();
   private usos = 0;
+  /** El paso directo (oírse a uno mismo) lo pidió el modo «Esperar», no la pantalla de prueba. */
+  private monitor = false;
 
   /** Cuántos la están usando ahora. */
   get enUso(): number {
@@ -49,10 +51,24 @@ export class EntradaCompartida {
     return this.captura;
   }
 
+  /** Prende o apaga el paso directo con el volumen guardado en «Probar micrófono». Se recuerda para volver a ponerlo si la pantalla de prueba lo apaga. */
+  fijarMonitor(activo: boolean, almacen: Pick<Storage, "getItem"> | null): void {
+    this.monitor = activo;
+    this.reaplicarMonitor(almacen);
+  }
+
+  /** Deja el paso directo como lo pidió el modo «Esperar» (la pantalla de prueba lo apaga al cerrarse). */
+  reaplicarMonitor(almacen: Pick<Storage, "getItem"> | null): void {
+    this.captura.escucharme(this.monitor, this.ajustes(almacen).volumen);
+  }
+
   /** Deja de usarla; si era el último, se cierra el micrófono. */
   soltar(): void {
     if (this.usos === 0) return;
     this.usos--;
-    if (this.usos === 0) this.captura.detener();
+    if (this.usos === 0) {
+      this.monitor = false;
+      this.captura.detener();
+    }
   }
 }

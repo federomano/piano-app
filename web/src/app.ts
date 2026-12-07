@@ -151,6 +151,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     esperar: async (prender) => {
       if (!prender) {
         repro.desactivarEspera();
+        micro.fijarMonitor(false, almacenLocal);
         if (microEnUso) micro.soltar();
         microEnUso = false;
         return false;
@@ -159,6 +160,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
         const captura = await micro.usar(almacenLocal); // la primera vez el navegador pide permiso para el micrófono
         microEnUso = true;
         repro.activarEspera(captura);
+        micro.fijarMonitor(ajustes.get().waitMonitor, almacenLocal);
         return true;
       } catch (e) {
         avisar(mensajeDeError(e), true);
@@ -192,6 +194,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   };
   ajustes.onChange((a, cambios) => {
     repro.aplicar(a);
+    if (cambios.includes("waitMonitor") && repro.esperando) micro.fijarMonitor(a.waitMonitor, almacenLocal);
     if ((cambios.includes("names") || cambios.includes("fingers")) && layoutActual) vista.setLabels(layoutActual.labels(a.names, a.fingers));
   });
 

@@ -166,10 +166,11 @@ export class Controles {
     ];
     const ayudaCriterio = document.createElement("div");
     ayudaCriterio.className = "nota-mono";
-    ayudaCriterio.textContent = "Mayoría: alcanza con casi todas las notas. Exacto: tienen que sonar todas y ninguna de más.";
+    ayudaCriterio.textContent = "Escucharme: se oye lo que entra por la entrada de audio (el Casio por cable). Con el micrófono de la Mac, usá auriculares. Mayoría: alcanza con casi todas las notas. Exacto: tienen que sonar todas y ninguna de más.";
     columnas.appendChild(
       this.columna("esperar", "Esperar", [
         ...criterios.map(([valor, texto]) => this.opcion(valor, texto)),
+        this.check("waitMonitor", "Escucharme"),
         ayudaCriterio,
       ]),
     );
