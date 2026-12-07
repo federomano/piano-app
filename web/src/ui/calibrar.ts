@@ -11,6 +11,7 @@ import {
   guardarCalibracion,
   leerCalibracion,
   NOTA_DESDE,
+  SENAL_DB,
   NOTA_HASTA,
   type Calibracion,
 } from "../audio/calibracion";
@@ -19,8 +20,6 @@ import {
 const SILENCIO_MS = 500;
 /** Entre análisis (ms): lo que dura un cuadro del detector. */
 const PASO_MS = 46;
-/** Nivel (dB) desde el que se considera que hay señal. Más sensible que la compuerta de ruido, para no perder el final de las notas suaves. */
-const SENAL_DB = -50;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase?: string, texto?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -35,7 +34,9 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
   let calibracion: Calibracion = leerCalibracion(almacen?.getItem(CLAVE_CALIBRACION) ?? null);
   const notas: number[] = [];
   for (let m = NOTA_DESDE; m <= NOTA_HASTA; m++) notas.push(m);
-  let indice = 0;
+  // Retoma donde se dejó: la primera nota todavía sin calibrar.
+  let indice = Math.max(0, notas.findIndex((m) => calibracion.notas[String(m)] === undefined));
+  if (notas.every((m) => calibracion.notas[String(m)] !== undefined)) indice = 0;
   let grabador: GrabadorDeNota | null = null;
   let esperandoSilencio = false;
   let silencioDesde = 0;
@@ -66,7 +67,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
   const bSaltar = el("button", undefined, "Saltar esta nota");
   const bAtras = el("button", undefined, "Volver a la anterior");
   const bExportar = el("button", undefined, "Exportar lo medido");
-  const bBorrar = el("button", undefined, "Borrar calibración");
+  const bBorrar = el("button", undefined, "Empezar de nuevo (borra todo)");
   for (const b of [bSaltar, bAtras, bExportar, bBorrar]) b.type = "button";
   botones.append(bSaltar, bAtras, bExportar, bBorrar);
   caja.append(cabecera, ayuda, pedida, barraNota, mensaje, total, error, botones);
@@ -110,7 +111,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
         else if (t - silencioDesde >= SILENCIO_MS) siguiente(1);
       } else if (grabador && ventana) {
         const previo = grabador.estado;
-        const estado = grabador.actualizar(analizar(ventana, captura.sampleRate), hayAudio, t);
+        const estado = grabador.actualizar(analizar(ventana, captura.sampleRate), medida.rmsDb, t);
         if (estado === "grabando") mensaje.textContent = "Grabando… mantené la tecla apretada";
         else if (estado === "otra") mensaje.textContent = `No sonó como ${nombreDeNota(grabador.midi)}: esperá a que se calle y tocala de nuevo.`;
         else if (estado === "pronto") mensaje.textContent = "Soltaste muy pronto: volvé a tocarla y mantenela.";
@@ -151,7 +152,15 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
   });
   bSaltar.addEventListener("click", () => siguiente(1));
   bAtras.addEventListener("click", () => siguiente(-1));
+  let seguroBorrar = false;
   bBorrar.addEventListener("click", () => {
+    if (!seguroBorrar) {
+      seguroBorrar = true;
+      bBorrar.textContent = "¿Seguro? Tocá de nuevo para borrar todo";
+      return;
+    }
+    seguroBorrar = false;
+    bBorrar.textContent = "Empezar de nuevo (borra todo)";
     calibracion = { ...calibracion, notas: {} };
     persistir();
     siguiente(-indice);

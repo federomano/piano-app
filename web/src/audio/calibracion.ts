@@ -4,7 +4,7 @@
  * cuadro a cuadro). Con eso se puede saber cuánto «trae de fábrica» una nota grave en las frecuencias de las notas agudas
  * (el Do3 trae un Do5 adentro) y distinguir «Do3 solo» de «Do3 + Do5».
  */
-import { HOP, MIN_SCORE, type Espectro, hzDeMidi } from "./detector";
+import { HOP, LOWEST_MIDI, MARGIN, type Espectro, hzDeMidi } from "./detector";
 
 const TOLERANCIA_RIVAL = 0.3;
 /** Por debajo de esta nota (Do3) el detector titila, y se acepta algo más flojo. */
@@ -65,7 +65,22 @@ export function guardarCalibracion(almacen: Pick<Storage, "setItem"> | null, c: 
 export type EstadoGrabacion = "esperando" | "grabando" | "lista" | "pronto" | "otra";
 
 /** Qué parte de los cuadros grabados tiene que «sonar» como la nota pedida para darla por buena. */
-const MIN_SUENA = 0.3;
+const MIN_SUENA = 0.5;
+/** Nivel (dB) desde el que hay señal: arranca una grabación. */
+export const SENAL_DB = -50;
+/** La tecla se soltó si el nivel cae tanto por debajo del pico de la nota (una nota que se apaga sola cae despacio). */
+const CAIDA_SOLTADA_DB = 35;
+/** Piso absoluto: por debajo de esto es silencio sí o sí. */
+const PISO_DB = -75;
+/** Puntaje mínimo para que un cuadro cuente como «suena esa nota» (las notas tocadas de verdad sacan 4 o más; las muy agudas, algo menos). */
+const PUNTAJE_MINIMO = 4;
+/** Desde esta nota (Do5) las notas sacan menos puntaje y se pide un poco menos. */
+const AGUDAS_DESDE = 72;
+const PUNTAJE_MINIMO_AGUDAS = 2.5;
+/** Notas más graves de las que la pedida es el 2.º, 3.º, 4.º y 5.º armónico: si una de ellas explica igual de bien lo que suena, no es la pedida. */
+const GRAVES_QUE_LA_EXPLICAN = [12, 19, 24, 28];
+/** Cuadros después de los cuales ya se puede descartar una nota que no suena como la pedida. */
+const CUADROS_PARA_DESCARTAR = 12;
 
 /**
  * Graba el perfil de UNA nota: espera a que se la oiga sonar, y guarda los cuadros desde el ataque. Si la tecla se suelta antes
@@ -79,6 +94,7 @@ export class GrabadorDeNota {
   private suenan = 0;
   private tiempos: number[] = [];
   private tPrevios: number[] = [];
+  private pico = Number.NEGATIVE_INFINITY;
 
   /** `cuadroMs`: separación esperada entre análisis (se usa si no se pasan los instantes). */
   constructor(
@@ -91,15 +107,16 @@ export class GrabadorDeNota {
     return this.estado === "lista" ? 1 : this.cuadros.length / CUADROS_POR_NOTA;
   }
 
-  /** Un análisis nuevo. `abierta`: la compuerta de ruido deja pasar señal. */
-  actualizar(espectro: Espectro, abierta: boolean, tMs?: number): EstadoGrabacion {
+  /** Un análisis nuevo. `rmsDb`: nivel de la señal en ese momento. */
+  actualizar(espectro: Espectro, rmsDb: number, tMs?: number): EstadoGrabacion {
     if (this.estado === "lista") return this.estado;
     const fila = Array.from({ length: ARMONICOS_CALIBRADOS }, (_, i) => espectro.nivelDb(hzDeMidi(this.midi) * (i + 1)));
     const t = tMs ?? (this.tiempos.length > 0 ? (this.tiempos.at(-1) as number) + this.cuadroMs : this.tPrevios.length * this.cuadroMs);
     if (this.estado === "pronto" || this.estado === "otra") this.estado = "esperando";
     // «Suena» acá es más flojo que en el detector: un Do2 grave titila (su rival es casi tan fuerte) pero igual es ese Do2.
+    const abierta = rmsDb >= SENAL_DB;
     const d = espectro.detectar(this.midi);
-    const suena = abierta && (this.midi >= GRAVES_HASTA ? d.suena : d.puntaje >= MIN_SCORE && d.puntaje >= d.rival - TOLERANCIA_RIVAL);
+    const suena = abierta && d.puntaje >= (this.midi >= AGUDAS_DESDE ? PUNTAJE_MINIMO_AGUDAS : PUNTAJE_MINIMO) && !this.laExplicaUnaGrave(espectro, d.puntaje) && (this.midi >= GRAVES_HASTA ? d.puntaje >= d.rival + MARGIN : d.puntaje >= d.rival - TOLERANCIA_RIVAL);
     if (this.estado === "esperando") {
       this.previos.push(fila);
       this.tPrevios.push(t);
@@ -112,13 +129,15 @@ export class GrabadorDeNota {
         this.cuadros = [...this.previos];
         this.tiempos = [...this.tPrevios];
         this.suenan = suena ? 1 : 0;
+        this.pico = rmsDb;
         this.estado = "grabando";
       }
       this.sonabaAntes = abierta;
       return this.estado;
     }
     // grabando
-    if (!abierta) {
+    this.pico = Math.max(this.pico, rmsDb);
+    if (rmsDb < Math.max(PISO_DB, this.pico - CAIDA_SOLTADA_DB)) {
       this.cuadros = [];
       this.tiempos = [];
       this.estado = "pronto";
@@ -128,8 +147,9 @@ export class GrabadorDeNota {
     this.cuadros.push(fila);
     this.tiempos.push(t);
     if (suena) this.suenan++;
-    if (this.cuadros.length >= CUADROS_POR_NOTA) {
-      if (this.suenan / this.cuadros.length >= MIN_SUENA) this.estado = "lista";
+    const pocas = this.cuadros.length >= CUADROS_PARA_DESCARTAR && this.suenan / this.cuadros.length < 0.15;
+    if (pocas || this.cuadros.length >= CUADROS_POR_NOTA) {
+      if (!pocas && this.suenan / this.cuadros.length >= MIN_SUENA) this.estado = "lista";
       else {
         this.cuadros = [];
         this.tiempos = [];
@@ -138,6 +158,10 @@ export class GrabadorDeNota {
       }
     }
     return this.estado;
+  }
+
+  private laExplicaUnaGrave(espectro: Espectro, propio: number): boolean {
+    return GRAVES_QUE_LA_EXPLICAN.some((d) => this.midi - d >= LOWEST_MIDI && espectro.puntaje(this.midi - d) >= propio);
   }
 
   perfil(): PerfilNota | null {

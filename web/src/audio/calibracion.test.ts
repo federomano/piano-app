@@ -19,7 +19,7 @@ function rmsDb(x: Float32Array, fin: number): number {
 }
 function grabar(x: Float32Array, midi: number): GrabadorDeNota {
   const g = new GrabadorDeNota(midi, cuadroMsDe(RATE));
-  for (let fin = WINDOW; fin <= x.length; fin += HOP) g.actualizar(analizar(x.subarray(fin - WINDOW, fin), RATE), rmsDb(x, fin) >= -50);
+  for (let fin = WINDOW; fin <= x.length; fin += HOP) g.actualizar(analizar(x.subarray(fin - WINDOW, fin), RATE), rmsDb(x, fin));
   return g;
 }
 
@@ -57,5 +57,22 @@ describe.skipIf(!hay)("calibración: grabar una nota", () => {
   });
   it("con silencio, no graba", () => {
     expect(grabar(new Float32Array(RATE * 3), 48).estado).toBe("esperando");
+  });
+});
+
+describe.skipIf(!hay)("calibración: solo acepta la nota pedida (con el banco real)", () => {
+  const NOTAS: Array<[string, number]> = [["do2", 36], ["sol2", 43], ["do3", 48], ["mi3", 52], ["sol3", 55], ["do4", 60], ["mi4", 64], ["sol4", 67], ["do5", 72], ["mi5", 76], ["sol5", 79]];
+  for (const [id, m] of NOTAS) {
+    it(`tocando ${id}: se acepta como ${id} y no como ninguna otra de la lista`, () => {
+      const x = leerWav(`nota-${id}`);
+      const aceptadas = NOTAS.filter(([, pedida]) => grabar(x, pedida).estado === "lista").map(([, pedida]) => pedida);
+      expect(aceptadas).toEqual([m]);
+    });
+  }
+  it("cuando la tecla se suelta antes de tiempo, descarta y no guarda", () => {
+    const x = leerWav("nota-do3").slice(0, RATE); // 1 s de nota y se corta de golpe
+    const corto = new Float32Array(RATE * 4);
+    corto.set(x);
+    expect(grabar(corto, 48).perfil()).toBeNull();
   });
 });
