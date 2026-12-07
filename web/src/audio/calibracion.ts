@@ -68,10 +68,16 @@ export type EstadoGrabacion = "esperando" | "grabando" | "lista" | "pronto" | "o
 const MIN_SUENA = 0.5;
 /** Nivel (dB) desde el que hay señal: arranca una grabación. */
 export const SENAL_DB = -50;
-/** La tecla se soltó si el nivel cae tanto por debajo del pico de la nota (una nota que se apaga sola cae despacio). */
-const CAIDA_SOLTADA_DB = 35;
-/** Piso absoluto: por debajo de esto es silencio sí o sí. */
-const PISO_DB = -75;
+/**
+ * La tecla se soltó si el nivel cae de golpe: tanto en pocos cuadros. Una nota que se apaga sola (el piano del Casio se va
+ * a silencio aunque se mantenga la tecla) cae despacio, y no cuenta como soltada.
+ */
+const CAIDA_SOLTADA_DB = 25;
+const CUADROS_DE_CAIDA = 4;
+/** Cuadros con señal que hacen falta para que la grabación sirva (si no, la nota fue demasiado corta). */
+const MIN_AUDIBLES = 8;
+/** Si el sonido se corta de golpe después de tantos cuadros (unos 1,4 s), se da la nota por terminada con lo que hay. */
+const CUADROS_MINIMOS_CORTADA = 30;
 /** Puntaje mínimo para que un cuadro cuente como «suena esa nota» (las notas tocadas de verdad sacan 4 o más; las muy agudas, algo menos). */
 const PUNTAJE_MINIMO = 4;
 /** Desde esta nota (Do5) las notas sacan menos puntaje y se pide un poco menos. */
@@ -81,6 +87,8 @@ const PUNTAJE_MINIMO_AGUDAS = 2.5;
 const GRAVES_QUE_LA_EXPLICAN = [12, 19, 24, 28];
 /** Cuadros después de los cuales ya se puede descartar una nota que no suena como la pedida. */
 const CUADROS_PARA_DESCARTAR = 12;
+/** Con los primeros cuadros alcanza para saber qué nota es. */
+const CUADROS_DE_IDENTIDAD = 16;
 
 /**
  * Graba el perfil de UNA nota: espera a que se la oiga sonar, y guarda los cuadros desde el ataque. Si la tecla se suelta antes
@@ -92,6 +100,10 @@ export class GrabadorDeNota {
   private cuadros: number[][] = [];
   private sonabaAntes = false;
   private suenan = 0;
+  private audibles = 0;
+  /** Cuadros mirados para decidir si es la nota pedida (solo el comienzo: después la nota se apaga y deja de sobresalir). */
+  private miradas = 0;
+  private recientes: number[] = [];
   private tiempos: number[] = [];
   private tPrevios: number[] = [];
   private pico = Number.NEGATIVE_INFINITY;
@@ -130,6 +142,9 @@ export class GrabadorDeNota {
         this.tiempos = [...this.tPrevios];
         this.suenan = suena ? 1 : 0;
         this.pico = rmsDb;
+        this.audibles = 1;
+        this.miradas = 1;
+        this.recientes = [rmsDb];
         this.estado = "grabando";
       }
       this.sonabaAntes = abierta;
@@ -137,26 +152,38 @@ export class GrabadorDeNota {
     }
     // grabando
     this.pico = Math.max(this.pico, rmsDb);
-    if (rmsDb < Math.max(PISO_DB, this.pico - CAIDA_SOLTADA_DB)) {
-      this.cuadros = [];
-      this.tiempos = [];
-      this.estado = "pronto";
-      this.sonabaAntes = false;
-      return this.estado;
-    }
-    this.cuadros.push(fila);
-    this.tiempos.push(t);
-    if (suena) this.suenan++;
-    const pocas = this.cuadros.length >= CUADROS_PARA_DESCARTAR && this.suenan / this.cuadros.length < 0.15;
-    if (pocas || this.cuadros.length >= CUADROS_POR_NOTA) {
-      if (!pocas && this.suenan / this.cuadros.length >= MIN_SUENA) this.estado = "lista";
-      else {
-        this.cuadros = [];
-        this.tiempos = [];
-        this.estado = "otra";
-        this.sonabaAntes = true; // sigue sonando lo otro: esperar a que se calle
+    const antes = Math.max(...this.recientes);
+    this.recientes.push(rmsDb);
+    if (this.recientes.length > CUADROS_DE_CAIDA) this.recientes.shift();
+    const cortada = antes >= SENAL_DB && rmsDb < antes - CAIDA_SOLTADA_DB;
+    if (!cortada) {
+      this.cuadros.push(fila);
+      this.tiempos.push(t);
+      if (abierta) this.audibles++;
+      if (this.miradas < CUADROS_DE_IDENTIDAD) {
+        this.miradas++;
+        if (suena) this.suenan++;
       }
     }
+    const pocas = this.miradas >= CUADROS_PARA_DESCARTAR && this.suenan / this.miradas < 0.15;
+    const completa = this.cuadros.length >= CUADROS_POR_NOTA;
+    // Un corte brusco tarde (el sonido del teclado se termina de golpe, o se soltó la tecla pasado el tiempo mínimo) cierra la nota con lo que hay.
+    const cierraTarde = cortada && this.cuadros.length >= CUADROS_MINIMOS_CORTADA;
+    if (cortada && !cierraTarde) return this.descartar("pronto");
+    if (pocas) return this.descartar("otra");
+    if (completa || cierraTarde) {
+      if (this.audibles < MIN_AUDIBLES) return this.descartar("pronto");
+      if (this.suenan / this.miradas >= MIN_SUENA) this.estado = "lista";
+      else return this.descartar("otra");
+    }
+    return this.estado;
+  }
+
+  private descartar(estado: "pronto" | "otra"): EstadoGrabacion {
+    this.cuadros = [];
+    this.tiempos = [];
+    this.estado = estado;
+    this.sonabaAntes = estado === "otra"; // si sigue sonando otra cosa, esperar a que se calle
     return this.estado;
   }
 

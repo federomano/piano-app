@@ -60,6 +60,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
   const barraNota = el("div", "mic-medidor");
   const relleno = el("div", "mic-barra");
   barraNota.appendChild(relleno);
+  const nivel = el("p", "mic-ayuda", "");
   const total = el("p", "mic-ayuda", "");
   const error = el("p", "mic-error");
   error.hidden = true;
@@ -70,7 +71,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
   const bBorrar = el("button", undefined, "Empezar de nuevo (borra todo)");
   for (const b of [bSaltar, bAtras, bExportar, bBorrar]) b.type = "button";
   botones.append(bSaltar, bAtras, bExportar, bBorrar);
-  caja.append(cabecera, ayuda, pedida, barraNota, mensaje, total, error, botones);
+  caja.append(cabecera, ayuda, pedida, barraNota, mensaje, nivel, total, error, botones);
   fondo.appendChild(caja);
   raiz.appendChild(fondo);
 
@@ -106,6 +107,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
       ultimoAnalisis = t;
       const ventana = captura.ventanaLarga();
       const hayAudio = medida.rmsDb >= SENAL_DB;
+      nivel.textContent = `Nivel de entrada: ${medida.rmsDb <= DB_MIN ? "—" : medida.rmsDb.toFixed(0)} dB (se empieza a grabar desde ${SENAL_DB} dB)`;
       if (esperandoSilencio) {
         if (hayAudio) silencioDesde = t;
         else if (t - silencioDesde >= SILENCIO_MS) siguiente(1);
@@ -114,7 +116,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
         const estado = grabador.actualizar(analizar(ventana, captura.sampleRate), medida.rmsDb, t);
         if (estado === "grabando") mensaje.textContent = "Grabando… mantené la tecla apretada";
         else if (estado === "otra") mensaje.textContent = `No sonó como ${nombreDeNota(grabador.midi)}: esperá a que se calle y tocala de nuevo.`;
-        else if (estado === "pronto") mensaje.textContent = "Soltaste muy pronto: volvé a tocarla y mantenela.";
+        else if (estado === "pronto") mensaje.textContent = "Se cortó antes de tiempo: tocala de nuevo y mantené la tecla apretada unos 2 segundos.";
         else if (estado === "esperando" && previo !== "pronto") mensaje.textContent = medida.rmsDb <= DB_MIN ? "Esperando que toques…" : mensaje.textContent;
         if (estado === "lista") {
           const perfil = grabador.perfil();

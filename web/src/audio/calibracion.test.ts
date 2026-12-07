@@ -69,6 +69,20 @@ describe.skipIf(!hay)("calibración: solo acepta la nota pedida (con el banco re
       expect(aceptadas).toEqual([m]);
     });
   }
+  it("si el sonido del teclado se termina de golpe pasado un buen rato, la nota queda grabada con lo que hay", () => {
+    const x = leerWav("nota-do3").slice(0, Math.round(RATE * 2.0));
+    const corto = new Float32Array(RATE * 4);
+    corto.set(x);
+    const p = grabar(corto, 48).perfil();
+    expect(p).not.toBeNull();
+    expect(p?.niveles.length).toBeGreaterThanOrEqual(30);
+  });
+  it("una nota que se apaga sola en poco más de un segundo (aunque se mantenga la tecla) se graba igual", () => {
+    const w = leerWav("nota-do3");
+    const x = new Float32Array(RATE * 4);
+    for (let i = 0; i < w.length && i < RATE * 1.4; i++) x[i] = (w[i] ?? 0) * 10 ** ((-20 * (i / (RATE * 1.4))) / 20);
+    expect(grabar(x, 48).perfil()).not.toBeNull();
+  });
   it("cuando la tecla se suelta antes de tiempo, descarta y no guarda", () => {
     const x = leerWav("nota-do3").slice(0, RATE); // 1 s de nota y se corta de golpe
     const corto = new Float32Array(RATE * 4);
