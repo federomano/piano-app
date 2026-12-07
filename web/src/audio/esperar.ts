@@ -43,6 +43,8 @@ export const ATAQUE_PUNTAJE = 0.8;
  * (dura unos 190 ms) y haría subir esas notas: se espera este tiempo (ms) antes de creer en un ataque nuevo.
  */
 export const REFRACTARIO_MS = 260;
+/** Igual, si la nota esperada coincide con un armónico de la que se acaba de tocar. */
+export const REFRACTARIO_ECO_MS = 420;
 /** Cuántos análisis hacia atrás se mira para saber «lo que venía». */
 const HISTORIA = 2;
 
@@ -66,6 +68,8 @@ export class Esperador {
   /** Hora (ms) del ataque que hizo avanzar la última vez. */
   ataqueDelAcierto = Number.NEGATIVE_INFINITY;
   private desde = Number.NEGATIVE_INFINITY;
+  /** Hasta qué hora (ms) no se acepta un golpe nuevo: después de acertar, el golpe anterior todavía está entrando en la ventana de análisis. */
+  private bloqueadoHasta = Number.NEGATIVE_INFINITY;
 
   constructor(
     readonly grupos: readonly Grupo[],
@@ -105,6 +109,7 @@ export class Esperador {
     this.historia.clear();
     this.ultimoAtaque = Number.NEGATIVE_INFINITY;
     this.desde = Number.NEGATIVE_INFINITY;
+    this.bloqueadoHasta = Number.NEGATIVE_INFINITY;
   }
 
   /** Procesa un análisis. Devuelve true si se tocó el grupo esperado y ya se pasó al siguiente. */
@@ -114,9 +119,7 @@ export class Esperador {
     if (this.desde === Number.NEGATIVE_INFINITY) this.desde = m.t;
     if (!m.espectro || !m.abierta) return false;
     // Un ataque es una subida del puntaje de alguna nota esperada (así el ataque de otra nota, o una nota que sigue sonando, no cuentan).
-    const anteriorGrupo = this.grupos[this.i - 1]?.midis ?? [];
-    const comparte = grupo.midis.some((x) => anteriorGrupo.includes(x));
-    if (this.huboAtaque(m.espectro, grupo.midis) && (!comparte || m.t >= this.desde + REFRACTARIO_MS)) this.ultimoAtaque = m.t;
+    if (this.huboAtaque(m.espectro, grupo.midis) && m.t >= this.bloqueadoHasta) this.ultimoAtaque = m.t;
 
     const r = m.espectro.detectarConjunto(grupo.midis);
     // En «exacto» se descartan como «de más» las notas del grupo anterior, que pueden seguir sonando.
@@ -129,9 +132,14 @@ export class Esperador {
     const tocado = this.seguidor.actualizar({ ...r, extras }, m.t, mirarDeMas);
     if (tocado && this.ultimoAtaque > this.desde && m.t - this.ultimoAtaque <= 700) {
       this.ataqueDelAcierto = this.ultimoAtaque;
+      const tocadas = grupo.midis;
       this.i++;
       this.seguidor = this.nuevoSeguidor();
       this.desde = m.t;
+      // Un golpe que llega justo después de acertar es casi seguro el eco del anterior: el ataque de una nota que suena sola o los armónicos
+      // de lo recién tocado (el quinto armónico de un Do3 cae sobre un Mi5). Los que coinciden con un armónico esperan un poco más.
+      const eco = this.actual !== null && this.actual.midis.some((n) => tocadas.some((p) => esArmonico(p, n)));
+      this.bloqueadoHasta = m.t + (eco ? REFRACTARIO_ECO_MS : REFRACTARIO_MS);
       this.historia.clear();
       if (this.actual) this.huboAtaque(m.espectro, this.actual.midis); // deja anotado cómo sonaba el grupo nuevo en este instante
       return true;
@@ -158,6 +166,13 @@ export class Esperador {
   deMas(t: number): number[] {
     return this.seguidor.deMas(t);
   }
+}
+
+/** ¿La nota [n] cae sobre uno de los primeros armónicos (del 2º al 8º) de la nota [p]? (la misma nota, o más grave, no) */
+export function esArmonico(p: number, n: number): boolean {
+  const d = n - p;
+  for (let k = 2; k <= 8; k++) if (Math.abs(12 * Math.log2(k) - d) <= 0.45) return true;
+  return false;
 }
 
 /** Atajo para probar: arma la Medida a partir de un tramo de audio. */

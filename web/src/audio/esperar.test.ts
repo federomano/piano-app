@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { analizar, HOP, WINDOW } from "./detector";
-import { Esperador, gruposEsperados, indiceDesde, type Grupo } from "./esperar";
+import { Esperador, esArmonico, gruposEsperados, indiceDesde, type Grupo } from "./esperar";
 import type { Note } from "../score/model";
 
 const nota = (midi: number, startTick: number, durationTicks = 480, extra: Partial<Note> = {}, hand: "right" | "left" = "right"): Note =>
@@ -138,5 +138,27 @@ describe.skipIf(tomas.length === 0)("modo esperar con el banco real", () => {
     const grupos: Grupo[] = [{ tick: 0, midis: [60] }, { tick: 480, midis: [66] }, { tick: 960, midis: [64] }];
     const avances = tocar(leerWav(escala.id), grupos, "mayoria");
     expect(avances.length).toBe(1);
+  });
+});
+
+describe("armónicos (PIA-99)", () => {
+  it("reconoce las notas que caen sobre un armónico de otra", () => {
+    expect(esArmonico(48, 76)).toBe(true); // el 5.º armónico de un Do3 es casi un Mi5
+    expect(esArmonico(48, 60)).toBe(true); // la octava
+    expect(esArmonico(48, 67)).toBe(true); // la quinta una octava arriba
+    expect(esArmonico(60, 60)).toBe(false); // la misma nota no
+    expect(esArmonico(60, 64)).toBe(false); // un Mi cercano no
+    expect(esArmonico(76, 48)).toBe(false); // hacia abajo no hay armónicos
+  });
+
+  describe.skipIf(tomas.length === 0)("con el banco real", () => {
+    it("tocar un Do3 no hace avanzar al Mi5 que viene después (su quinto armónico)", () => {
+      const avances = tocar(leerWav("nota-do3"), [{ tick: 0, midis: [48] }, { tick: 480, midis: [76] }], "mayoria");
+      expect(avances.length).toBe(1);
+    });
+    it("tampoco en «exacto»", () => {
+      const avances = tocar(leerWav("nota-do3"), [{ tick: 0, midis: [48] }, { tick: 480, midis: [76] }], "exacto");
+      expect(avances.length).toBe(1);
+    });
   });
 });
