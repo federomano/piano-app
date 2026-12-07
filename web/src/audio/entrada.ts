@@ -128,6 +128,7 @@ export class Captura {
   private analizador: AnalyserNode | null = null;
   private analizadorLargo: AnalyserNode | null = null;
   private bufferLargo: Float32Array<ArrayBuffer> | null = null;
+  private monitor: GainNode | null = null;
   private buffer: Float32Array<ArrayBuffer> | null = null;
   readonly compuerta = new Compuerta();
   estado: EstadoProcesado = { sinProcesar: true, activos: [] };
@@ -156,11 +157,30 @@ export class Captura {
     fuente.connect(analizador);
     fuente.connect(largo);
     this.analizadorLargo = largo;
+    // «Escucharme»: la entrada va directo a la salida, con el volumen en 0 hasta que se pida.
+    const monitor = contexto.createGain();
+    monitor.gain.value = 0;
+    fuente.connect(monitor);
+    monitor.connect(contexto.destination);
+    this.monitor = monitor;
     this.bufferLargo = new Float32Array(WINDOW);
     this.flujo = flujo;
     this.contexto = contexto;
     this.analizador = analizador;
     this.buffer = new Float32Array(analizador.fftSize);
+  }
+
+  /** Prende o apaga el paso directo de la entrada a la salida; `volumen` va de 0 a 1. */
+  escucharme(activo: boolean, volumen: number): void {
+    if (!this.monitor) return;
+    this.monitor.gain.value = activo ? Math.min(1, Math.max(0, volumen)) : 0;
+  }
+
+  /** Demora estimada del paso directo (entrada → salida), en milisegundos. */
+  get demoraMs(): number {
+    const c = this.contexto;
+    if (!c) return 0;
+    return Math.round((c.baseLatency + (c.outputLatency || 0)) * 1000);
   }
 
   get sampleRate(): number {
@@ -195,6 +215,7 @@ export class Captura {
     this.analizador = null;
     this.analizadorLargo = null;
     this.bufferLargo = null;
+    this.monitor = null;
     this.buffer = null;
   }
 }
@@ -202,22 +223,27 @@ export class Captura {
 export const UMBRAL_MIN = -80;
 export const UMBRAL_MAX = -10;
 export const UMBRAL_INICIAL = -23;
+export const VOLUMEN_INICIAL = 0.5;
 
 export interface AjustesEntrada {
   deviceId: string;
   umbralDb: number;
+  /** Volumen del paso directo «Escucharme» (0 a 1). El paso directo siempre arranca apagado. */
+  volumen: number;
 }
 
 /** Ajustes guardados de la entrada; cualquier cosa rara vuelve a los valores de fábrica. */
 export function leerAjustesEntrada(texto: string | null): AjustesEntrada {
-  const base: AjustesEntrada = { deviceId: "", umbralDb: UMBRAL_INICIAL };
+  const base: AjustesEntrada = { deviceId: "", umbralDb: UMBRAL_INICIAL, volumen: VOLUMEN_INICIAL };
   if (!texto) return base;
   try {
     const o = JSON.parse(texto) as Partial<AjustesEntrada> | null;
     const u = Number(o?.umbralDb);
+    const v = o?.volumen === undefined || o.volumen === null ? NaN : Number(o.volumen);
     return {
       deviceId: typeof o?.deviceId === "string" ? o.deviceId : "",
       umbralDb: Number.isFinite(u) ? Math.min(UMBRAL_MAX, Math.max(UMBRAL_MIN, Math.round(u))) : UMBRAL_INICIAL,
+      volumen: Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : VOLUMEN_INICIAL,
     };
   } catch {
     return base;

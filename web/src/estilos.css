@@ -724,3 +724,12 @@ body {
   flex: 1 1 70px;
   min-width: 0;
 }
+
+.mic-escucharme {
+  align-self: flex-start;
+}
+
+.mic-escucharme.on {
+  color: #000;
+  background: #ffb3c7;
+}

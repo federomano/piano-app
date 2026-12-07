@@ -92,6 +92,40 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   };
   for (const l of [...listasNota, listaCriterio]) l.addEventListener("change", alCambiarNotas);
   alCambiarNotas();
+  // «Escucharme» (PIA-97): lo que entra sale directo por la salida de la Mac. Siempre arranca apagado.
+  const bEscucharme = el("button", "mic-escucharme", "Escucharme: apagado");
+  bEscucharme.type = "button";
+  bEscucharme.setAttribute("aria-pressed", "false");
+  const etVolumen = el("label", "mic-etiqueta");
+  const textoVolumen = el("span");
+  const deslizadorVolumen = el("input");
+  deslizadorVolumen.type = "range";
+  deslizadorVolumen.min = "0";
+  deslizadorVolumen.max = "100";
+  deslizadorVolumen.step = "1";
+  etVolumen.append(textoVolumen, deslizadorVolumen);
+  const avisoEscucharme = el("p", "mic-ayuda");
+  avisoEscucharme.textContent = "Usá auriculares: con parlantes y el micrófono de la Mac el sonido vuelve a entrar y hace un pitido. Empezá con el volumen bajo.";
+  let escuchando = false;
+  const pintarEscucharme = (): void => {
+    bEscucharme.textContent = escuchando ? "Escucharme: prendido" : "Escucharme: apagado";
+    bEscucharme.setAttribute("aria-pressed", String(escuchando));
+    bEscucharme.classList.toggle("on", escuchando);
+    textoVolumen.textContent = `Volumen de «Escucharme»: ${Math.round(ajustes.volumen * 100)}%${escuchando ? ` · demora estimada ${captura.demoraMs} ms` : ""}`;
+    deslizadorVolumen.value = String(Math.round(ajustes.volumen * 100));
+    captura.escucharme(escuchando, ajustes.volumen);
+  };
+  bEscucharme.addEventListener("click", () => {
+    escuchando = !escuchando;
+    pintarEscucharme();
+  });
+  deslizadorVolumen.addEventListener("input", () => {
+    ajustes = { ...ajustes, volumen: Number(deslizadorVolumen.value) / 100 };
+    pintarEscucharme();
+    guardar();
+  });
+  pintarEscucharme();
+
   const etUmbral = el("label", "mic-etiqueta");
   const textoUmbral = el("span");
   const deslizador = el("input");
@@ -112,7 +146,7 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   bReintentar.type = "button";
   bReintentar.hidden = true;
 
-  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, etNota, luzNota, detalleNota, estado, error, bReintentar);
+  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, bEscucharme, etVolumen, avisoEscucharme, etNota, luzNota, detalleNota, estado, error, bReintentar);
   fondo.appendChild(caja);
   raiz.appendChild(fondo);
 
@@ -208,6 +242,9 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
       ? "Señal sin procesar: el navegador no aplica cancelación de eco, reducción de ruido ni control de volumen."
       : `Ojo: el navegador mantiene activo ${captura.estado.activos.join(", ")}. Puede alterar la señal.`;
     estado.classList.toggle("ojo", !captura.estado.sinProcesar);
+    // Cambiar de entrada reabre la captura: el paso directo vuelve a quedar apagado.
+    escuchando = false;
+    pintarEscucharme();
     cancelAnimationFrame(cuadro);
     cuadro = requestAnimationFrame(bucle);
   };

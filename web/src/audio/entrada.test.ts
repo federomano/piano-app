@@ -72,13 +72,17 @@ import { leerAjustesEntrada } from "./entrada";
 
 describe("leerAjustesEntrada", () => {
   it("valores de fábrica ante basura", () => {
-    expect(leerAjustesEntrada(null)).toEqual({ deviceId: "", umbralDb: -23 });
-    expect(leerAjustesEntrada("{no json")).toEqual({ deviceId: "", umbralDb: -23 });
-    expect(leerAjustesEntrada('{"umbralDb":"x","deviceId":3}')).toEqual({ deviceId: "", umbralDb: -23 });
+    expect(leerAjustesEntrada(null)).toEqual({ deviceId: "", umbralDb: -23, volumen: 0.5 });
+    expect(leerAjustesEntrada("{no json")).toEqual({ deviceId: "", umbralDb: -23, volumen: 0.5 });
+    expect(leerAjustesEntrada('{"umbralDb":"x","deviceId":3}')).toEqual({ deviceId: "", umbralDb: -23, volumen: 0.5 });
   });
   it("lee y limita el umbral", () => {
-    expect(leerAjustesEntrada('{"deviceId":"a","umbralDb":-42}')).toEqual({ deviceId: "a", umbralDb: -42 });
+    expect(leerAjustesEntrada('{"deviceId":"a","umbralDb":-42}')).toEqual({ deviceId: "a", umbralDb: -42, volumen: 0.5 });
     expect(leerAjustesEntrada('{"umbralDb":-200}').umbralDb).toBe(-80);
     expect(leerAjustesEntrada('{"umbralDb":5}').umbralDb).toBe(-10);
+    expect(leerAjustesEntrada('{"volumen":0.8}').volumen).toBe(0.8);
+    expect(leerAjustesEntrada('{"volumen":3}').volumen).toBe(1);
+    expect(leerAjustesEntrada('{"volumen":-1}').volumen).toBe(0);
+    expect(leerAjustesEntrada('{"volumen":"x"}').volumen).toBe(0.5);
   });
 });
