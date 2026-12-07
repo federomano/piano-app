@@ -187,3 +187,28 @@ describe.skipIf(tomas.length === 0)("nota repetida (PIA-101)", () => {
     });
   }
 });
+
+describe.skipIf(tomas.length === 0)("octava a la vez (PIA-102)", () => {
+  const mezcla = (partes: Array<[string, number]>, seg = 6): Float32Array => {
+    const x = new Float32Array(RATE * seg);
+    for (const [id, t] of partes) {
+      const w = leerWav(id);
+      const o = Math.round(t * RATE);
+      for (let i = 0; i < w.length && o + i < x.length; i++) x[o + i] = (x[o + i] ?? 0) + (w[i] ?? 0);
+    }
+    return x;
+  };
+  const grupos: Grupo[] = [{ tick: 0, midis: [48, 72] }, { tick: 480, midis: [76] }];
+  for (const criterio of ["mayoria", "exacto"] as const) {
+    it(`Do3 y Do5 juntos avanzan el grupo (${criterio})`, () => {
+      expect(tocar(mezcla([["nota-do3", 0.3], ["nota-do5", 0.3]]), grupos, criterio).length).toBe(1);
+    });
+    it(`Do3 y Do5 uno después del otro también (${criterio})`, () => {
+      expect(tocar(mezcla([["nota-do3", 0.3], ["nota-do5", 0.8]]), grupos, criterio).length).toBe(1);
+    });
+    it(`repetir el Do Do no hace avanzar al Mi5 (${criterio})`, () => {
+      const x = mezcla([["nota-do3", 0.3], ["nota-do5", 0.3], ["nota-do3", 1.2], ["nota-do5", 1.2], ["nota-do3", 2.1], ["nota-do5", 2.1]]);
+      expect(tocar(x, grupos, criterio).length).toBe(1);
+    });
+  }
+});

@@ -143,6 +143,27 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const micro = new EntradaCompartida();
   let microEnUso = false;
   repro.aplicar(ajustes.get());
+  // «Escucharme» (PIA-103): mientras el ajuste esté prendido, el micrófono queda abierto y se oye lo que se toca, siempre,
+  // con o sin «Esperar» y con o sin play.
+  let microMonitor = false;
+  const aplicarMonitor = async (avisarSiFalla: boolean): Promise<void> => {
+    if (ajustes.get().waitMonitor) {
+      if (!microMonitor) {
+        try {
+          await micro.usar(almacenLocal); // la primera vez el navegador pide permiso para el micrófono
+          microMonitor = true;
+        } catch (e) {
+          if (avisarSiFalla) avisar(`${mensajeDeError(e)} «Escucharme» no va a sonar.`, true);
+          return;
+        }
+      }
+      micro.fijarMonitor(ajustes.get().waitMonitor, almacenLocal);
+    } else if (microMonitor) {
+      micro.fijarMonitor(false, almacenLocal);
+      microMonitor = false;
+      micro.soltar();
+    }
+  };
   let layoutActual: ScoreLayout | null = null;
   const controles = new Controles(zona, ajustes, {
     alternar: () => void repro.toggle(),
@@ -151,7 +172,6 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     esperar: async (prender) => {
       if (!prender) {
         repro.desactivarEspera();
-        micro.fijarMonitor(false, almacenLocal);
         if (microEnUso) micro.soltar();
         microEnUso = false;
         return false;
@@ -160,7 +180,6 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
         const captura = await micro.usar(almacenLocal); // la primera vez el navegador pide permiso para el micrófono
         microEnUso = true;
         repro.activarEspera(captura);
-        micro.fijarMonitor(ajustes.get().waitMonitor, almacenLocal);
         return true;
       } catch (e) {
         avisar(mensajeDeError(e), true);
@@ -190,7 +209,6 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     try {
       const captura = await micro.usar(almacenLocal);
       microJuego = true;
-      micro.fijarMonitor(ajustes.get().waitMonitor, almacenLocal);
       return captura;
     } catch (e) {
       avisar(`${mensajeDeError(e)} Se toca sin juego.`, true);
@@ -201,7 +219,6 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     if (!microJuego) return;
     microJuego = false;
     micro.soltar();
-    if (!repro.esperando) micro.fijarMonitor(false, almacenLocal);
   };
   repro.onEspera = () => controles.setEspera(repro.esperando, repro.textoEspera);
   // Cada cuadro: contador, línea de progreso y cuenta previa.
@@ -214,7 +231,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   };
   ajustes.onChange((a, cambios) => {
     repro.aplicar(a);
-    if (cambios.includes("waitMonitor") && repro.esperando) micro.fijarMonitor(a.waitMonitor, almacenLocal);
+    if (cambios.includes("waitMonitor")) void aplicarMonitor(true);
     if ((cambios.includes("names") || cambios.includes("fingers")) && layoutActual) vista.setLabels(layoutActual.labels(a.names, a.fingers));
   });
 
@@ -253,6 +270,15 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     clearTimeout(relojToast);
     relojToast = window.setTimeout(() => (toast.hidden = true), largo ? AVISO_TOAST_MS * 2 : AVISO_TOAST_MS);
   };
+  // «Escucharme» desde que se abre la app. Si el navegador deja el audio frenado hasta el primer toque, se reintenta ahí.
+  void aplicarMonitor(true);
+  const alPrimerToque = (): void => {
+    document.removeEventListener("pointerdown", alPrimerToque, true);
+    document.removeEventListener("keydown", alPrimerToque, true);
+    void aplicarMonitor(false);
+  };
+  document.addEventListener("pointerdown", alPrimerToque, true);
+  document.addEventListener("keydown", alPrimerToque, true);
 
   const poblarLista = async (): Promise<Partitura[]> => {
     let propias: Partitura[] = [];

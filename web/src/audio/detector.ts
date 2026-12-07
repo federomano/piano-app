@@ -222,11 +222,14 @@ export class Espectro {
    */
   detectar(midiEsperada: number, tambienEsperadas: ReadonlySet<number> = new Set()): Deteccion {
     const propio = this.puntaje(midiEsperada);
+    // Con varias notas esperadas a la vez (ej. Do3 + Do5), los rivales no cuentan lo que ya explican esas notas: si no, el
+    // Do4 «le gana» al Do5 con los armónicos del Do3 (PIA-102).
+    const conjunto = tambienEsperadas.size > 0 ? [...tambienEsperadas, midiEsperada] : null;
     let rival = 0;
     for (const d of RIVALS) {
       const m = midiEsperada + d;
       if (tambienEsperadas.has(m)) continue;
-      if (m >= LOWEST_MIDI && m <= HIGHEST_MIDI) rival = Math.max(rival, this.puntaje(m));
+      if (m >= LOWEST_MIDI && m <= HIGHEST_MIDI) rival = Math.max(rival, conjunto ? this.puntajePropio(m, conjunto) : this.puntaje(m));
     }
     return { suena: propio >= MIN_SCORE && propio >= rival + MARGIN, puntaje: propio, rival };
   }

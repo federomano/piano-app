@@ -236,7 +236,7 @@ export class Controles {
     b.className = "check";
     b.setAttribute("role", "checkbox");
     b.innerHTML = `<span class="caja" aria-hidden="true"></span><span>${texto}</span>`;
-    if (clave === "waitMonitor") b.title = "Con «Esperar», se oye lo que entra por la entrada de audio (el Casio por cable). Con el micrófono de la Mac, usá auriculares.";
+    if (clave === "waitMonitor") b.title = "Siempre se oye lo que entra por la entrada de audio (el Casio por cable). Con el micrófono de la Mac, usá auriculares.";
     b.addEventListener("click", () => this.store.set({ [clave]: !this.store.get()[clave] } as Partial<Ajustes>));
     this.checks.set(clave, b);
     return b;
