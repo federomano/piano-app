@@ -79,7 +79,7 @@ function leftOf(op: DrawOp): number {
 }
 
 /** Pinta un cuadro: fondo, líneas, área fija a la izquierda, lo que viaja con la partitura y la línea de reproducción. */
-export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number, labels: readonly NoteLabel[] = []): void {
+export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number, labels: readonly NoteLabel[] = [], playheadColor: string = PLAYHEAD_COLOR): void {
   const { widthPx, heightPx, spPx: sp, topPx: top } = view;
   const headerPx = layout.headerWidth * sp;
   ctx.fillStyle = PAPER_COLOR;
@@ -127,7 +127,7 @@ export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll
 
   // 4) Línea de reproducción, siempre en el mismo lugar de la pantalla.
   const lineX = view.playheadSp * sp;
-  ctx.strokeStyle = PLAYHEAD_COLOR;
+  ctx.strokeStyle = playheadColor;
   ctx.lineWidth = 0.14 * sp;
   ctx.lineCap = "butt";
   ctx.beginPath();

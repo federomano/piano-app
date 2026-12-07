@@ -60,4 +60,10 @@ describe("ajustes", () => {
     a.set({ muted: true });
     expect(a.get().muted).toBe(true);
   });
+
+  it("el criterio de «Esperar» es mayoría de fábrica y solo acepta exacto o mayoría", () => {
+    expect(DEFAULTS.waitCriterion).toBe("mayoria");
+    expect(parseAjustes(JSON.stringify({ waitCriterion: "exacto" })).waitCriterion).toBe("exacto");
+    expect(parseAjustes(JSON.stringify({ waitCriterion: "cualquiera" })).waitCriterion).toBe("mayoria");
+  });
 });

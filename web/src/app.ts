@@ -1,4 +1,6 @@
 import { abrirPruebaMicrofono } from "./ui/prueba-microfono";
+import { EntradaCompartida } from "./audio/entrada-compartida";
+import { mensajeDeError } from "./audio/entrada";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
 import { readScoreBytes, readScoreText, type ReadResult } from "./score";
 import { ScoreLayout } from "./score/layout";
@@ -138,12 +140,31 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const ajustes = new AjustesStore(almacenLocal);
   const player = new PianoPlayer(import.meta.env.BASE_URL);
   const repro = new Reproductor(vista, player);
+  const micro = new EntradaCompartida();
+  let microEnUso = false;
   repro.aplicar(ajustes.get());
   let layoutActual: ScoreLayout | null = null;
   const controles = new Controles(zona, ajustes, {
     alternar: () => void repro.toggle(),
     reiniciar: () => repro.reiniciar(),
     saltar: (f) => repro.saltar(f * repro.fin),
+    esperar: async (prender) => {
+      if (!prender) {
+        repro.desactivarEspera();
+        if (microEnUso) micro.soltar();
+        microEnUso = false;
+        return false;
+      }
+      try {
+        const captura = await micro.usar(almacenLocal); // la primera vez el navegador pide permiso para el micrófono
+        microEnUso = true;
+        repro.activarEspera(captura);
+        return true;
+      } catch (e) {
+        avisar(mensajeDeError(e), true);
+        return false;
+      }
+    },
   });
   raiz.appendChild(controles.barra);
 
@@ -160,6 +181,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     }
   };
   repro.onChange = refrescar;
+  repro.onEspera = () => controles.setEspera(repro.esperando, repro.textoEspera, repro.escuchando, repro.oyeSonido);
   // Cada cuadro: contador, línea de progreso y cuenta previa.
   vista.onPaint = () => {
     if (!layoutActual) return;
@@ -402,7 +424,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   bMicrofono.addEventListener("click", () => {
     cerrarMas();
     repro.pause();
-    abrirPruebaMicrofono(raiz, almacenLocal);
+    abrirPruebaMicrofono(raiz, almacenLocal, micro);
   });
   // Instalar (Chrome y Edge ofrecen el aviso; Safari se hace desde su menú).
   let ofertaInstalar: (Event & { prompt(): Promise<unknown> }) | null = null;

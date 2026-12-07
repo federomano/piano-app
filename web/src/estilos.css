@@ -120,7 +120,7 @@ body {
 :root {
   --ab: "Archivo Black", "Arial Black", sans-serif;
   --pm: "IBM Plex Mono", ui-monospace, monospace;
-  --pw: min(580px, calc(100vw - 325px));
+  --pw: min(700px, calc(100vw - 325px));
   --bh: 68px;
   --fila: 30px;
   --fs: 15px;
@@ -286,7 +286,7 @@ body {
 
 .columnas {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   min-height: 100%;
 }
 
@@ -312,6 +312,7 @@ body {
 .c-manos { background: #9cc8ff; }
 .c-metro { background: #ffb3c7; }
 .c-lectura { background: #a8e6b0; }
+.c-esperar { background: #d9c2ff; }
 
 .valor-tempo {
   font: 400 calc(var(--fs) * 2) var(--ab);
@@ -389,6 +390,70 @@ body {
   background: #000;
 }
 
+.caja.redonda {
+  border-radius: 50%;
+}
+
+/* ---------- Modo «Esperar» (PIA-33) ---------- */
+
+.ctl-esperar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding: 0 14px;
+  font: 400 16px var(--ab);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ctl-esperar.on {
+  color: #000;
+  background: #d9c2ff;
+  border-color: #d9c2ff;
+}
+
+.puntito {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.puntito.on {
+  background: #d02020;
+  border-color: #d02020;
+}
+
+.puntito.oye {
+  box-shadow: 0 0 0 4px rgba(208, 32, 32, 0.45);
+}
+
+.cartel-espera {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  font: 400 22px var(--ab);
+  letter-spacing: 0.03em;
+  color: #fff;
+  background: #000;
+  border: 2px solid #fff;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cartel-espera[hidden] {
+  display: none;
+}
+
 /* Dedo: botones y filas de buen tamaño. */
 @media (pointer: coarse) {
   :root {
@@ -406,7 +471,7 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .c-tempo {
-    grid-row: span 3;
+    grid-row: span 4;
   }
 }
 

@@ -3,7 +3,11 @@
  * si sonaba, sigue desde donde se soltó). Cada cuadro, la partitura se coloca donde está lo que se está oyendo.
  */
 import type { Score } from "./score/model";
-import { type Measure, measures as scoreMeasures } from "./score/tools";
+import { type Measure, measures as scoreMeasures, velocityOf } from "./score/tools";
+import { TempoMap } from "./score/layout/tempo-map";
+import { analizar, nombreDeNota } from "./audio/detector";
+import type { Captura } from "./audio/entrada";
+import { Esperador, gruposEsperados, indiceDesde } from "./audio/esperar";
 import type { Ajustes } from "./ajustes";
 import { PianoPlayer } from "./audio/piano-player";
 import { Transport } from "./audio/transport";
@@ -12,6 +16,15 @@ import type { ScoreView } from "./ui/score-view";
 
 /** Cada cuánto se programan las notas que vienen (milisegundos). */
 const STEP_MS = 25;
+/** Modo «Esperar»: cada cuánto se escucha lo que entra (ms). */
+const ESCUCHA_MS = 60;
+/** Cuánto tarda la partitura en deslizarse al grupo que sigue (ms). */
+const DESLIZAR_MS = 180;
+/** Cuánto queda verde la línea después de un acierto (ms). */
+const VERDE_MS = 260;
+const COLOR_ACIERTO = "rgba(30, 150, 60, 0.9)";
+/** Si la partitura queda quieta (movida a mano) este tiempo, se vuelve a esperar desde ahí (ms). */
+const QUIETA_MS = 150;
 
 export class Reproductor {
   private transport: Transport | null = null;
@@ -26,16 +39,36 @@ export class Reproductor {
   private errorCarga: string | null = null;
   /** Se llama cuando cambia algo que el botón tiene que mostrar. */
   onChange: (() => void) | null = null;
+  /** Se llama cuando cambia lo que muestra el modo «Esperar» (el cartel o el puntito del micrófono). */
+  onEspera: (() => void) | null = null;
+
+  // --- Modo «Esperar» (PIA-33) ---
+  private score: Score | null = null;
+  private tempos: TempoMap | null = null;
+  private esperador: Esperador | null = null;
+  private entrada: Captura | null = null;
+  private relojEspera = 0;
+  private deslizar = 0;
+  private destinoScroll: number | null = null;
+  private agarrado = false;
+  private posAnterior = Number.NaN;
+  private quietaDesde = 0;
+  private relojVerde = 0;
+  private oye = false;
+  private claveEspera = "";
 
   constructor(
     private readonly view: ScoreView,
     readonly player: PianoPlayer,
   ) {
     view.onGrab = () => {
+      this.agarrado = true;
+      this.frenarDeslizar();
       this.sonabaAlAgarrar = this.playing;
       if (this.playing) this.pause();
     };
     view.onRelease = () => {
+      this.agarrado = false;
       if (!this.sonabaAlAgarrar) return false;
       this.sonabaAlAgarrar = false;
       view.stopFling();
@@ -64,10 +97,13 @@ export class Reproductor {
   setScore(score: Score | null, layout: ScoreLayout | null): void {
     this.pause();
     this.layout = layout;
+    this.score = score;
+    this.tempos = score ? new TempoMap(score.tempos) : null;
     this.compases = score ? scoreMeasures(score) : [];
     this.transport = score && layout ? new Transport(score, this.player, this.player, layout.endTick) : null;
     if (this.transport) this.transport.onEnd = () => this.stopLoop();
     if (this.ajustes) this.aplicar(this.ajustes);
+    this.reconstruirEspera();
     this.onChange?.();
   }
 
@@ -76,6 +112,11 @@ export class Reproductor {
     this.ajustes = a;
     this.player.muted = a.muted;
     const t = this.transport;
+    const clave = `${a.right}${a.left}${a.waitCriterion}`;
+    if (clave !== this.claveEspera) {
+      this.claveEspera = clave;
+      this.reconstruirEspera();
+    }
     if (!t) return;
     t.speed = a.speed / 100;
     t.hands = { right: a.right, left: a.left };
@@ -110,6 +151,12 @@ export class Reproductor {
     const v = this.view.viewport;
     if (!t || !v || !this.layout) return;
     const destino = Math.max(0, Math.min(tick, t.endTick));
+    if (this.esperador) {
+      // Esperando: se cae en el grupo que toca desde ahí y la partitura se desliza hasta él.
+      this.esperador.irA(indiceDesde(this.esperador.grupos, destino));
+      this.irAlGrupo();
+      return;
+    }
     if (t.playing) {
       t.play(destino, true);
     } else {
@@ -138,6 +185,7 @@ export class Reproductor {
   }
 
   async toggle(): Promise<void> {
+    if (this.esperador) return this.tocarPaso();
     if (this.playing) this.pause();
     else await this.play(false);
   }
@@ -203,5 +251,197 @@ export class Reproductor {
     const v = this.view.viewport;
     if (t && v && this.layout) this.view.scrollTo(this.layout.scrollForTick(t.tick(), v.playheadSp));
     this.onChange?.();
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Modo «Esperar» (PIA-33)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  get esperando(): boolean {
+    return this.esperador !== null;
+  }
+
+  /** El micrófono está abierto escuchando. */
+  get escuchando(): boolean {
+    return this.esperador !== null && this.entrada?.activa === true;
+  }
+
+  /** Hay sonido entrando ahora (la compuerta de ruido está abierta). */
+  get oyeSonido(): boolean {
+    return this.oye;
+  }
+
+  /** Lo que dice el cartel de arriba: «Esperando: Do4 Mi4» (vacío si no se está en este modo). */
+  get textoEspera(): string {
+    const e = this.esperador;
+    if (!e) return "";
+    const g = e.actual;
+    if (!g) return e.grupos.length === 0 ? "No hay notas para esperar" : "Terminaste: no queda nada por tocar";
+    return `Esperando: ${g.midis.map(nombreDeNota).join(" ")}`;
+  }
+
+  /** Prende el modo: la partitura se frena en lo que sigue y avanza cuando se oye que se tocó. [entrada] es el micrófono ya abierto. */
+  activarEspera(entrada: Captura): void {
+    this.desactivarEspera();
+    this.pause();
+    this.entrada = entrada;
+    this.esperador = new Esperador([], this.ajustes?.waitCriterion ?? "mayoria");
+    this.reconstruirEspera();
+    this.relojEspera = window.setInterval(() => this.escuchar(), ESCUCHA_MS);
+    this.onEspera?.();
+  }
+
+  desactivarEspera(): void {
+    window.clearInterval(this.relojEspera);
+    window.clearTimeout(this.relojVerde);
+    this.relojEspera = 0;
+    this.frenarDeslizar();
+    this.esperador = null;
+    this.entrada = null;
+    this.destinoScroll = null;
+    this.oye = false;
+    this.view.playheadColor = undefined;
+    this.view.paint();
+    this.onEspera?.();
+  }
+
+  /** Arma de nuevo la lista de lo que hay que tocar (otra partitura, otras manos u otro criterio), parado donde está la partitura. */
+  private reconstruirEspera(): void {
+    const anterior = this.esperador;
+    if (!anterior) return;
+    const v = this.view.viewport;
+    const tick = anterior.actual?.tick ?? (v && this.layout ? this.tickParado() : 0);
+    const grupos = this.score ? gruposEsperados(this.score, { right: this.ajustes?.right ?? true, left: this.ajustes?.left ?? true }) : [];
+    this.esperador = new Esperador(grupos, this.ajustes?.waitCriterion ?? "mayoria", indiceDesde(grupos, tick));
+    this.irAlGrupo(false);
+  }
+
+  /** Coloca la partitura con el grupo esperado bajo la línea roja (deslizando, o de golpe si [animado] es false). */
+  private irAlGrupo(animado = true): void {
+    const v = this.view.viewport;
+    const e = this.esperador;
+    if (!v || !this.layout || !e) {
+      this.onEspera?.();
+      return;
+    }
+    const tick = e.actual?.tick ?? this.layout.endTick;
+    this.deslizarA(this.layout.scrollForTick(tick, v.playheadSp), animado);
+    this.onEspera?.();
+  }
+
+  private deslizarA(destino: number, animado: boolean): void {
+    this.frenarDeslizar();
+    const desde = this.view.position;
+    const sinMovimiento = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!animado || sinMovimiento || Math.abs(destino - desde) < 0.001) {
+      this.view.scrollTo(destino);
+      this.destinoScroll = this.view.position;
+      return;
+    }
+    this.destinoScroll = destino;
+    const t0 = performance.now();
+    const cuadro = (ahora: number): void => {
+      const f = Math.min(1, (ahora - t0) / DESLIZAR_MS);
+      const suave = 1 - (1 - f) ** 3;
+      this.view.scrollTo(desde + (destino - desde) * suave);
+      this.view.paint();
+      if (f < 1) this.deslizar = requestAnimationFrame(cuadro);
+      else {
+        this.deslizar = 0;
+        this.destinoScroll = this.view.position;
+      }
+    };
+    this.deslizar = requestAnimationFrame(cuadro);
+  }
+
+  private frenarDeslizar(): void {
+    if (this.deslizar) cancelAnimationFrame(this.deslizar);
+    this.deslizar = 0;
+  }
+
+  /** Un vistazo a lo que entra: si se tocó lo esperado, pasa al grupo siguiente. */
+  private escuchar(): void {
+    const e = this.esperador;
+    const c = this.entrada;
+    if (!e || !c) return;
+    const ahora = performance.now();
+    const m = c.medir(ahora);
+    if (m) {
+      const ventana = c.ventanaLarga();
+      const espectro = ventana ? analizar(ventana, c.sampleRate) : null;
+      if (e.actualizar({ t: ahora, espectro, rmsDb: m.rmsDb, abierta: m.abierta })) {
+        this.acierto();
+        this.irAlGrupo();
+      }
+      if (m.abierta !== this.oye) {
+        this.oye = m.abierta;
+        this.onEspera?.();
+      }
+    }
+    this.seguirSiMovieronLaPartitura(ahora);
+  }
+
+  /** Si se movió la partitura a mano, al quedar quieta se espera lo que viene desde ese lugar. */
+  private seguirSiMovieronLaPartitura(ahora: number): void {
+    const e = this.esperador;
+    if (!e || this.agarrado || this.deslizar || this.destinoScroll === null) return;
+    const pos = this.view.position;
+    if (pos !== this.posAnterior) {
+      this.posAnterior = pos;
+      this.quietaDesde = ahora;
+      return;
+    }
+    if (ahora - this.quietaDesde < QUIETA_MS || Math.abs(pos - this.destinoScroll) <= 0.05) return;
+    e.irA(indiceDesde(e.grupos, this.tickParado()));
+    this.irAlGrupo();
+  }
+
+  /** La línea de reproducción se pone verde un instante. */
+  private acierto(): void {
+    window.clearTimeout(this.relojVerde);
+    this.view.playheadColor = COLOR_ACIERTO;
+    this.view.paint();
+    this.relojVerde = window.setTimeout(() => {
+      this.view.playheadColor = undefined;
+      this.view.paint();
+    }, VERDE_MS);
+  }
+
+  /** Con «Esperar» prendido, el play toca solo lo que se espera ahora (con el piano de la app) y la partitura vuelve a frenar en lo que sigue. */
+  private async tocarPaso(): Promise<void> {
+    const e = this.esperador;
+    const score = this.score;
+    const g = e?.actual;
+    if (!e || !score || !g) return;
+    try {
+      await this.player.unlock();
+      if (!this.player.ready) {
+        this.cargando = true;
+        this.onChange?.();
+        await this.player.load(() => this.onChange?.());
+      }
+    } catch (err) {
+      this.errorCarga = err instanceof Error ? err.message : String(err);
+      this.cargando = false;
+      this.onChange?.();
+      return;
+    }
+    this.cargando = false;
+    this.errorCarga = null;
+    this.onChange?.();
+    // Mientras se cargaba el sonido pudo cambiar el grupo (o apagarse el modo): se toca solo si sigue siendo el mismo.
+    if (this.esperador !== e || e.actual !== g) return;
+    const notas = score.notes.filter((n) => n.startTick === g.tick && !n.grace && g.midis.includes(n.pitch.midi));
+    const ticks = Math.min(...notas.map((n) => n.durationTicks), 960);
+    const segundos = this.tempos ? this.tempos.secondsBetween(g.tick, g.tick + ticks) / ((this.ajustes?.speed ?? 100) / 100) : 0.6;
+    const dura = Math.min(2, Math.max(0.3, segundos));
+    const cuando = this.player.now();
+    for (const midi of g.midis) {
+      const nota = notas.find((n) => n.pitch.midi === midi);
+      const id = this.player.noteOn(midi, nota ? velocityOf(score, nota) : 80, cuando);
+      this.player.noteOff(id, cuando + dura);
+    }
+    e.irA(e.indice + 1);
+    this.irAlGrupo();
   }
 }

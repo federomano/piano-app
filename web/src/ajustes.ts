@@ -14,6 +14,8 @@ export interface Ajustes {
   /** Notas silenciadas (el metrónomo sigue). */
   muted: boolean;
   panelOpen: boolean;
+  /** Cómo se decide que se tocó lo que espera el modo «Esperar» (PIA-33). */
+  waitCriterion: "exacto" | "mayoria";
 }
 
 export const SPEED_MIN = 10;
@@ -30,6 +32,7 @@ export const DEFAULTS: Readonly<Ajustes> = {
   fingers: false,
   muted: false,
   panelOpen: false,
+  waitCriterion: "mayoria",
 };
 
 /** Velocidad válida más cercana: de 10 a 200, en pasos de 5. */
@@ -63,6 +66,7 @@ export function parseAjustes(text: string | null): Ajustes {
   for (const k of ["right", "left", "metronome", "countIn", "names", "fingers", "muted", "panelOpen"] as const) {
     if (typeof o[k] === "boolean") out[k] = o[k];
   }
+  if (o.waitCriterion === "exacto" || o.waitCriterion === "mayoria") out.waitCriterion = o.waitCriterion;
   return out;
 }
 

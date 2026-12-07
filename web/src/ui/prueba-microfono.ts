@@ -2,8 +2,8 @@
  * Pantalla «Probar micrófono» (PIA-95): elegir la entrada, ver el nivel moverse y ajustar la compuerta de ruido.
  */
 import { analizar, nombreDeNota, necesarias, SeguidorDeConjunto, type Criterio } from "../audio/detector";
+import type { EntradaCompartida } from "../audio/entrada-compartida";
 import {
-  Captura,
   DB_MIN,
   entradasDeAudio,
   leerAjustesEntrada,
@@ -26,7 +26,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase?: string, texto
 }
 
 /** Abre la pantalla de prueba sobre `raiz`. Devuelve una función que la cierra. */
-export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null): () => void {
+export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null, compartida: EntradaCompartida): () => void {
   let ajustes: AjustesEntrada = leerAjustesEntrada(almacen?.getItem(CLAVE) ?? null);
   const guardar = (): void => {
     try {
@@ -35,7 +35,9 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
       /* sin almacenamiento */
     }
   };
-  const captura = new Captura();
+  const captura = compartida.captura;
+  let abierta = false;
+  let cerrada = false;
   captura.compuerta.umbralDb = ajustes.umbralDb;
   let cuadro = 0;
 
@@ -231,6 +233,15 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
     bReintentar.hidden = true;
     try {
       await captura.iniciar(ajustes.deviceId || undefined);
+      if (cerrada) {
+        // Se cerró la pantalla mientras se abría el micrófono: no queda nadie para usarlo.
+        if (compartida.enUso === 0) captura.detener();
+        return;
+      }
+      if (!abierta) {
+        abierta = true;
+        await compartida.usar(almacen); // ya está abierta: solo cuenta un uso más
+      }
     } catch (e) {
       if (ajustes.deviceId && e instanceof DOMException && e.name === "OverconstrainedError") {
         // La entrada guardada ya no está: se vuelve a la predeterminada.
@@ -267,8 +278,11 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   bReintentar.addEventListener("click", () => void iniciar());
 
   const cerrar = (): void => {
+    cerrada = true;
     cancelAnimationFrame(cuadro);
-    captura.detener();
+    captura.escucharme(false, 0);
+    if (abierta) compartida.soltar();
+    else if (compartida.enUso === 0) captura.detener();
     document.removeEventListener("keydown", alTeclear, true);
     fondo.remove();
   };

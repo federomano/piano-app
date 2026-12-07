@@ -23,6 +23,8 @@ export interface Acciones {
   reiniciar(): void;
   /** Salta a una fracción (0 a 1) de la pieza. */
   saltar(fraccion: number): void;
+  /** Prende o apaga el modo «Esperar» (PIA-33). Devuelve si quedó prendido (puede fallar: sin permiso de micrófono). */
+  esperar(prender: boolean): Promise<boolean>;
 }
 
 function boton(clase: string, etiqueta: string, html: string): HTMLButtonElement {
@@ -44,6 +46,10 @@ export class Controles {
   private readonly solapa: HTMLButtonElement;
   private readonly bPlay: HTMLButtonElement;
   private readonly bVolumen: HTMLButtonElement;
+  private readonly bEsperar: HTMLButtonElement;
+  private readonly puntito: HTMLElement;
+  private readonly cartel: HTMLElement;
+  private readonly opcionesCriterio = new Map<string, HTMLButtonElement>();
   private readonly contador: HTMLElement;
   private readonly relleno: HTMLElement;
   private readonly progreso: HTMLElement;
@@ -54,6 +60,7 @@ export class Controles {
   private readonly fader: Fader;
   private readonly checks = new Map<keyof Ajustes, HTMLButtonElement>();
   private baseBpm = 120;
+  private enEspera = false;
   private textoContador = "";
   private cargando: string | null = null;
 
@@ -68,6 +75,15 @@ export class Controles {
     this.barra.setAttribute("aria-label", "Reproducción");
     const bReiniciar = boton("ctl", "Volver al principio", ICONOS.reiniciar);
     this.bPlay = boton("ctl ctl-play", "Play", ICONOS.play);
+    this.bEsperar = document.createElement("button");
+    this.bEsperar.type = "button";
+    this.bEsperar.className = "ctl ctl-esperar";
+    this.bEsperar.title = "La partitura espera a que toques lo que sigue";
+    this.bEsperar.setAttribute("aria-pressed", "false");
+    this.puntito = document.createElement("span");
+    this.puntito.className = "puntito";
+    this.puntito.setAttribute("aria-hidden", "true");
+    this.bEsperar.append(this.puntito, document.createTextNode("Esperar"));
     this.contador = document.createElement("span");
     this.contador.className = "contador";
     this.progreso = document.createElement("div");
@@ -87,11 +103,16 @@ export class Controles {
     bRepetir.disabled = true;
     this.bVolumen = boton("ctl", "Silenciar las notas", ICONOS.volumen);
     this.bVolumen.setAttribute("aria-pressed", "false");
-    this.barra.append(bReiniciar, this.bPlay, centro, bRepetir, this.bVolumen);
+    this.barra.append(bReiniciar, this.bPlay, this.bEsperar, centro, bRepetir, this.bVolumen);
 
     bReiniciar.addEventListener("click", () => acciones.reiniciar());
     this.bPlay.addEventListener("click", () => acciones.alternar());
     this.bVolumen.addEventListener("click", () => store.set({ muted: !store.get().muted }));
+    this.bEsperar.addEventListener("click", () => {
+      const prender = this.bEsperar.getAttribute("aria-pressed") !== "true";
+      this.bEsperar.disabled = true; // mientras el navegador pide el permiso del micrófono
+      void acciones.esperar(prender).finally(() => (this.bEsperar.disabled = false));
+    });
     this.progreso.addEventListener("pointerdown", (e) => {
       this.progreso.setPointerCapture(e.pointerId);
       this.saltarDesde(e);
@@ -140,6 +161,20 @@ export class Controles {
     columnas.appendChild(this.columna("metro", "Metrónomo", [this.check("metronome", "Activado"), this.check("countIn", "Cuenta"), this.bpmMetro]));
     columnas.appendChild(this.columna("lectura", "Lectura", [this.check("names", "Nombres"), this.check("fingers", "Dedos")]));
 
+    const criterios: Array<[Ajustes["waitCriterion"], string]> = [
+      ["mayoria", "Mayoría"],
+      ["exacto", "Exacto"],
+    ];
+    const ayudaCriterio = document.createElement("div");
+    ayudaCriterio.className = "nota-mono";
+    ayudaCriterio.textContent = "Mayoría: alcanza con casi todas las notas. Exacto: tienen que sonar todas y ninguna de más.";
+    columnas.appendChild(
+      this.columna("esperar", "Esperar", [
+        ...criterios.map(([valor, texto]) => this.opcion(valor, texto)),
+        ayudaCriterio,
+      ]),
+    );
+
     this.panel.appendChild(columnas);
     this.conjunto = document.createElement("div");
     this.conjunto.className = "conjunto";
@@ -151,7 +186,13 @@ export class Controles {
     this.cuenta.setAttribute("aria-live", "polite");
     this.cuenta.hidden = true;
 
-    zona.append(this.cuenta, this.conjunto);
+    // Cartel de «Esperar»: lo que espera la partitura.
+    this.cartel = document.createElement("div");
+    this.cartel.className = "cartel-espera";
+    this.cartel.setAttribute("aria-live", "polite");
+    this.cartel.hidden = true;
+
+    zona.append(this.cartel, this.cuenta, this.conjunto);
     // Tras un clic (no con el teclado) el botón suelta el foco: así la barra espaciadora sigue siendo play/pausa.
     for (const b of [...this.barra.querySelectorAll("button"), ...this.panel.querySelectorAll("button")]) {
       b.addEventListener("click", (e) => {
@@ -182,6 +223,18 @@ export class Controles {
     return b;
   }
 
+  /** Una opción de «elegir una»: marca la que está en los ajustes. */
+  private opcion(valor: Ajustes["waitCriterion"], texto: string): HTMLButtonElement {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "check";
+    b.setAttribute("role", "radio");
+    b.innerHTML = `<span class="caja redonda" aria-hidden="true"></span><span>${texto}</span>`;
+    b.addEventListener("click", () => this.store.set({ waitCriterion: valor }));
+    this.opcionesCriterio.set(valor, b);
+    return b;
+  }
+
   private saltarDesde(e: PointerEvent): void {
     const r = this.progreso.getBoundingClientRect();
     this.acciones.saltar(Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))));
@@ -190,6 +243,7 @@ export class Controles {
   /** Pone en pantalla los ajustes. */
   sync(a: Readonly<Ajustes>): void {
     for (const [k, b] of this.checks) b.setAttribute("aria-checked", String(a[k]));
+    for (const [valor, b] of this.opcionesCriterio) b.setAttribute("aria-checked", String(a.waitCriterion === valor));
     this.fader.set(a.speed);
     this.valorTempo.textContent = `${a.speed}%`;
     this.bVolumen.innerHTML = a.muted ? ICONOS.silencio : ICONOS.volumen;
@@ -217,7 +271,7 @@ export class Controles {
 
   setPlaying(sonando: boolean): void {
     this.bPlay.innerHTML = sonando ? ICONOS.pausa : ICONOS.play;
-    this.bPlay.title = this.bPlay.ariaLabel = sonando ? "Pausa" : "Play";
+    this.bPlay.title = this.bPlay.ariaLabel = this.enEspera ? "Tocar esta nota y pasar a la que sigue" : sonando ? "Pausa" : "Play";
     this.bPlay.setAttribute("aria-pressed", String(sonando));
   }
 
@@ -234,6 +288,19 @@ export class Controles {
   setLoading(texto: string | null): void {
     this.cargando = texto;
     this.contador.textContent = texto ?? this.textoContador;
+  }
+
+  /** Muestra el modo «Esperar»: el botón, el cartel con lo que espera y el puntito del micrófono (prendido = escucha; con brillo = hay sonido). */
+  setEspera(prendido: boolean, texto: string, escuchando: boolean, oye: boolean): void {
+    this.bEsperar.setAttribute("aria-pressed", String(prendido));
+    this.bEsperar.classList.toggle("on", prendido);
+    this.bEsperar.title = prendido ? "Dejar de esperar" : "La partitura espera a que toques lo que sigue";
+    this.puntito.classList.toggle("on", escuchando);
+    this.puntito.classList.toggle("oye", escuchando && oye);
+    this.cartel.hidden = !prendido;
+    this.cartel.textContent = texto;
+    this.enEspera = prendido;
+    this.setPlaying(this.bPlay.getAttribute("aria-pressed") === "true");
   }
 
   /** Número de la cuenta previa (0 = oculto). */

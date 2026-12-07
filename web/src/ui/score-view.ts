@@ -46,6 +46,8 @@ export class ScoreView {
   private moved = false;
 
   /** Gestos para la reproducción: al apoyar, al soltar tras arrastrar (devuelve true si siguió sonando: sin inercia) y al tocar sin mover. */
+  /** Color de la línea de reproducción (null = el rojo de siempre; el modo «Esperar» la pone verde un instante). */
+  playheadColor: string | undefined = undefined;
   onGrab: (() => void) | null = null;
   onRelease: (() => boolean) | null = null;
   onTap: (() => void) | null = null;
@@ -158,7 +160,7 @@ export class ScoreView {
       this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
       return;
     }
-    paintScore(this.ctx, this.layout, this.view, this.scroll, this.labels);
+    paintScore(this.ctx, this.layout, this.view, this.scroll, this.labels, this.playheadColor);
     this.onPaint?.();
   }
 
