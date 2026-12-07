@@ -85,7 +85,7 @@ export class SeguidorDeConjunto {
   ) {}
 
   /** Anota lo que se oye en el instante `ahoraMs`. Devuelve si el conjunto está tocado. */
-  actualizar(resultado: ResultadoConjunto, ahoraMs: number): boolean {
+  actualizar(resultado: ResultadoConjunto, ahoraMs: number, mirarDeMas = this.criterio === "exacto"): boolean {
     resultado.notas.forEach((m, i) => {
       if (resultado.suenan[i]) this.vista.set(m, ahoraMs);
     });
@@ -95,7 +95,7 @@ export class SeguidorDeConjunto {
       this.sobrantes.set(m, { seguidos: (previo?.seguidos ?? 0) + 1, ultimo: ahoraMs });
     }
     for (const m of [...this.sobrantes.keys()]) if (!ahora.has(m)) this.sobrantes.delete(m);
-    return this.tocado(ahoraMs);
+    return this.tocado(ahoraMs, mirarDeMas);
   }
 
   vistas(ahoraMs: number): number[] {
@@ -103,15 +103,15 @@ export class SeguidorDeConjunto {
   }
 
   /** Notas de más confirmadas (aparecieron en varios análisis seguidos). */
-  deMas(ahoraMs: number): number[] {
-    if (this.criterio !== "exacto") return [];
+  deMas(ahoraMs: number, mirar = this.criterio === "exacto"): number[] {
+    if (!mirar) return [];
     return [...this.sobrantes].filter(([, v]) => v.seguidos >= EXTRAS_SEGUIDOS && ahoraMs - v.ultimo <= this.toleranciaMs).map(([m]) => m);
   }
 
-  tocado(ahoraMs: number): boolean {
+  tocado(ahoraMs: number, mirarDeMas = this.criterio === "exacto"): boolean {
     if (this.notas.length === 0) return false;
     if (this.vistas(ahoraMs).length < necesarias(this.notas.length, this.criterio)) return false;
-    return this.deMas(ahoraMs).length === 0;
+    return this.deMas(ahoraMs, mirarDeMas).length === 0;
   }
 
   reiniciar(): void {
