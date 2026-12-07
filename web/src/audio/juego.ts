@@ -101,6 +101,15 @@ export class Juego {
     return eraPendiente || cambio;
   }
 
+  /** Con «Esperar»: se tocó el grupo [i] mucho antes de que la partitura llegara. Queda en rojo y cuenta como fallado. */
+  tocadoTemprano(i: number): boolean {
+    if (!this.pendiente[i]) return false;
+    this.pendiente[i] = false;
+    this.cuenta[i] = false;
+    this.color[i] = "rojo";
+    return true;
+  }
+
   /** Al terminar la pieza: lo que quedó sin resolver cuenta como fallado. */
   cerrar(): void {
     for (let i = this.desde; i < this.grupos.length; i++) {

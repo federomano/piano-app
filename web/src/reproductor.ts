@@ -8,7 +8,7 @@ import { TempoMap } from "./score/layout/tempo-map";
 import { analizar, nombreDeNota } from "./audio/detector";
 import type { Captura } from "./audio/entrada";
 import { Esperador, gruposEsperados, indiceDesde } from "./audio/esperar";
-import { Juego, LATENCIA_MS, textoResultado } from "./audio/juego";
+import { Juego, LATENCIA_MS, TOLERANCIA_TICKS, textoResultado } from "./audio/juego";
 import type { Medida } from "./audio/esperar";
 import type { ChordSpan } from "./score/layout";
 import type { Ajustes } from "./ajustes";
@@ -441,9 +441,14 @@ export class Reproductor {
           this.acierto();
           // Con el play prendido la partitura ya va andando hasta el grupo que sigue; sin play, se desliza hasta él.
           if (this.corriendo) {
-            if (this.juego?.tocadoEsperando(indice)) this.pintarJuego();
+            this.juzgarEsperando(indice, medida.t, e.ataqueDelAcierto);
             this.onEspera?.();
-          } else this.irAlGrupo();
+          } else {
+            // Sin play: la partitura se desliza al grupo siguiente y la nota tocada se pinta de verde.
+            if (!this.juego || indice < this.juego.desde) this.juego = new Juego(e.grupos, indice);
+            if (this.juego.tocadoEsperando(indice)) this.pintarJuego();
+            this.irAlGrupo();
+          }
         }
       } else this.juzgar(medida);
       if (m.abierta !== this.oye) {
@@ -613,6 +618,22 @@ export class Reproductor {
     return seg > 0 ? (480 / seg) * ((this.ajustes?.speed ?? 100) / 100) : 0;
   }
 
+  /** ¿En qué momento (tick) se tocó una nota que se oyó en [ataqueMs]? Se descuenta lo que tarda el sonido en llegar al detector. */
+  private tickDelAtaque(ahoraMs: number, ataqueMs: number, pos: number): number {
+    const msAtras = ahoraMs - ataqueMs + LATENCIA_MS;
+    return pos - (msAtras / 1000) * this.ticksPorSegundo(pos);
+  }
+
+  /** Con «Esperar» y play: se oyó el grupo [indice]. Si se tocó mucho antes de que la partitura llegara, es rojo; si no, verde. */
+  private juzgarEsperando(indice: number, ahoraMs: number, ataqueMs: number): void {
+    const g = this.juego;
+    const grupo = this.esperador?.grupos[indice];
+    if (!g || !grupo) return;
+    const pos = this.posEspera ?? this.tickParado();
+    const temprano = this.tickDelAtaque(ahoraMs, ataqueMs, pos) < grupo.tick - TOLERANCIA_TICKS;
+    if (temprano ? g.tocadoTemprano(indice) : g.tocadoEsperando(indice)) this.pintarJuego();
+  }
+
   /** Sin «Esperar»: lo que se oyó, ¿fue lo que tocaba y a tiempo? Lo que ya pasó sin tocarse queda en rojo. */
   private juzgar(medida: Medida): void {
     const j = this.juez;
@@ -625,8 +646,7 @@ export class Reproductor {
     const indice = j.indice;
     if (j.actualizar(medida)) {
       // El ataque se oyó un poco antes de que se decidiera (y el sonido tarda en llegar): se descuenta para saber en qué momento se tocó.
-      const msAtras = medida.t - j.ataqueDelAcierto + LATENCIA_MS;
-      cambio = g.tocado(indice, pos - (msAtras / 1000) * tps) || cambio;
+      cambio = g.tocado(indice, this.tickDelAtaque(medida.t, j.ataqueDelAcierto, pos)) || cambio;
     }
     cambio = g.vencer(pos - (LATENCIA_MS / 1000) * tps).length > 0 || cambio;
     const sig = g.primerPendiente();

@@ -59,4 +59,13 @@ describe("juego", () => {
   it("sin notas que juzgar no se aprueba", () => {
     expect(new Juego([]).resultado()).toMatchObject({ total: 0, aprobo: false });
   });
+
+  it("con esperar: tocar mucho antes de que llegue la partitura es rojo y cuenta como fallado", () => {
+    const j = new Juego(grupos(2));
+    j.tocadoTemprano(0);
+    expect(j.color[0]).toBe("rojo");
+    expect(j.tocadoTemprano(0)).toBe(false);
+    j.tocadoEsperando(1);
+    expect(j.resultado()).toMatchObject({ aciertos: 1, total: 2 });
+  });
 });
