@@ -183,6 +183,26 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     }
   };
   repro.onChange = refrescar;
+  repro.onResultado = (texto, aprobo) => controles.setResultado(texto, aprobo);
+  // Modo juego (PIA-98): al dar play se abre el micrófono para oír lo que se toca; al parar, se suelta.
+  let microJuego = false;
+  repro.pedirEntrada = async () => {
+    try {
+      const captura = await micro.usar(almacenLocal);
+      microJuego = true;
+      micro.fijarMonitor(ajustes.get().waitMonitor, almacenLocal);
+      return captura;
+    } catch (e) {
+      avisar(`${mensajeDeError(e)} Se toca sin juego.`, true);
+      return null;
+    }
+  };
+  repro.soltarEntrada = () => {
+    if (!microJuego) return;
+    microJuego = false;
+    micro.soltar();
+    if (!repro.esperando) micro.fijarMonitor(false, almacenLocal);
+  };
   repro.onEspera = () => controles.setEspera(repro.esperando, repro.textoEspera, repro.escuchando, repro.oyeSonido);
   // Cada cuadro: contador, línea de progreso y cuenta previa.
   vista.onPaint = () => {

@@ -49,6 +49,7 @@ export class Controles {
   private readonly bEsperar: HTMLButtonElement;
   private readonly puntito: HTMLElement;
   private readonly cartel: HTMLElement;
+  private readonly resultado: HTMLButtonElement;
   private readonly opcionesCriterio = new Map<string, HTMLButtonElement>();
   private readonly contador: HTMLElement;
   private readonly relleno: HTMLElement;
@@ -192,7 +193,15 @@ export class Controles {
     this.cartel.setAttribute("aria-live", "polite");
     this.cartel.hidden = true;
 
-    zona.append(this.cartel, this.cuenta, this.conjunto);
+    // Resultado del modo juego: «Aprobaste · 92 %». Se cierra con un toque.
+    this.resultado = document.createElement("button");
+    this.resultado.type = "button";
+    this.resultado.className = "cartel-resultado";
+    this.resultado.hidden = true;
+    this.resultado.title = "Cerrar";
+    this.resultado.addEventListener("click", () => this.setResultado(null, false));
+
+    zona.append(this.cartel, this.resultado, this.cuenta, this.conjunto);
     // Tras un clic (no con el teclado) el botón suelta el foco: así la barra espaciadora sigue siendo play/pausa.
     for (const b of [...this.barra.querySelectorAll("button"), ...this.panel.querySelectorAll("button")]) {
       b.addEventListener("click", (e) => {
@@ -299,6 +308,13 @@ export class Controles {
     this.puntito.classList.toggle("oye", escuchando && oye);
     this.cartel.hidden = !prendido;
     this.cartel.textContent = texto;
+  }
+
+  /** Cartel con el resultado del modo juego (texto null = esconderlo). */
+  setResultado(texto: string | null, aprobo: boolean): void {
+    this.resultado.hidden = texto === null;
+    this.resultado.textContent = texto ?? "";
+    this.resultado.classList.toggle("aprobo", aprobo);
   }
 
   /** Número de la cuenta previa (0 = oculto). */

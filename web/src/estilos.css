@@ -454,6 +454,32 @@ body {
   display: none;
 }
 
+/* Resultado del modo juego (PIA-98) */
+.cartel-resultado {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 18px 34px;
+  font: 400 clamp(26px, 6vw, 54px) var(--ab);
+  letter-spacing: 0.03em;
+  color: #fff;
+  background: #c8281e;
+  border: 3px solid #fff;
+  border-radius: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cartel-resultado.aprobo {
+  background: #1a8a3c;
+}
+
+.cartel-resultado[hidden] {
+  display: none;
+}
+
 /* Dedo: botones y filas de buen tamaño. */
 @media (pointer: coarse) {
   :root {

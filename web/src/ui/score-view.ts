@@ -48,6 +48,8 @@ export class ScoreView {
   /** Gestos para la reproducción: al apoyar, al soltar tras arrastrar (devuelve true si siguió sonando: sin inercia) y al tocar sin mover. */
   /** Color de la línea de reproducción (null = el rojo de siempre; el modo «Esperar» la pone verde un instante). */
   playheadColor: string | undefined = undefined;
+  /** Color de cada marca de la partitura (por número de marca; undefined = el de siempre). Lo usa el modo juego. */
+  private markColors: ReadonlyArray<string | undefined> | null = null;
   onGrab: (() => void) | null = null;
   onRelease: (() => boolean) | null = null;
   onTap: (() => void) | null = null;
@@ -85,6 +87,12 @@ export class ScoreView {
     this.layout = layout;
     this.view = null;
     this.resize(true);
+  }
+
+  /** Pinta algunas marcas de otro color (null = todas como siempre). */
+  setMarkColors(colors: ReadonlyArray<string | undefined> | null): void {
+    this.markColors = colors;
+    this.invalidate();
   }
 
   /** Nombres de nota y dedos que se dibujan (vacío = ninguno). Cambia el lugar que necesita la partitura arriba y abajo. */
@@ -160,7 +168,7 @@ export class ScoreView {
       this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
       return;
     }
-    paintScore(this.ctx, this.layout, this.view, this.scroll, this.labels, this.playheadColor);
+    paintScore(this.ctx, this.layout, this.view, this.scroll, this.labels, this.playheadColor, this.markColors);
     this.onPaint?.();
   }
 

@@ -63,6 +63,8 @@ export class Esperador {
   /** Los últimos puntajes de cada nota del grupo esperado, para notar cuándo una nota recién se ataca. */
   private readonly historia = new Map<number, number[]>();
   private ultimoAtaque = Number.NEGATIVE_INFINITY;
+  /** Hora (ms) del ataque que hizo avanzar la última vez. */
+  ataqueDelAcierto = Number.NEGATIVE_INFINITY;
   private desde = Number.NEGATIVE_INFINITY;
 
   constructor(
@@ -126,6 +128,7 @@ export class Esperador {
     const extras = mirarDeMas ? m.espectro.extras(grupo.midis).filter((x) => !anterior.has(x)) : [];
     const tocado = this.seguidor.actualizar({ ...r, extras }, m.t, mirarDeMas);
     if (tocado && this.ultimoAtaque > this.desde && m.t - this.ultimoAtaque <= 700) {
+      this.ataqueDelAcierto = this.ultimoAtaque;
       this.i++;
       this.seguidor = this.nuevoSeguidor();
       this.desde = m.t;

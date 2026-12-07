@@ -79,7 +79,7 @@ function leftOf(op: DrawOp): number {
 }
 
 /** Pinta un cuadro: fondo, líneas, área fija a la izquierda, lo que viaja con la partitura y la línea de reproducción. */
-export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number, labels: readonly NoteLabel[] = [], playheadColor: string = PLAYHEAD_COLOR): void {
+export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll: number, labels: readonly NoteLabel[] = [], playheadColor: string = PLAYHEAD_COLOR, markColors: ReadonlyArray<string | undefined> | null = null): void {
   const { widthPx, heightPx, spPx: sp, topPx: top } = view;
   const headerPx = layout.headerWidth * sp;
   ctx.fillStyle = PAPER_COLOR;
@@ -110,11 +110,16 @@ export function paintScore(ctx: Ctx, layout: ScoreLayout, view: Viewport, scroll
   const shift = layout.headerWidth - scroll;
   const dx = shift * sp;
   const visibleRight = widthPx / sp;
-  for (const op of layout.marks) {
+  for (let i = 0; i < layout.marks.length; i++) {
+    const op = layout.marks[i]!;
     const x = leftOf(op) + shift;
     if (x < 0 || x > visibleRight) continue;
     const alpha = Math.min(1, Math.max(0, (x - fadeEnd) / (layout.headerWidth - fadeEnd)));
+    // Modo juego (PIA-98): las notas acertadas o falladas se pintan de otro color.
+    const color = markColors?.[i];
+    if (color) ctx.fillStyle = color;
     paintOp(ctx, op, dx, top, sp, alpha);
+    if (color) ctx.fillStyle = INK_COLOR;
   }
   // Nombres de nota y dedos: se desvanecen igual que las notas.
   for (const label of labels) {
