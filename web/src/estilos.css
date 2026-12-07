@@ -733,3 +733,7 @@ body {
   color: #000;
   background: #ffb3c7;
 }
+
+.mic-pitido {
+  align-self: flex-start;
+}

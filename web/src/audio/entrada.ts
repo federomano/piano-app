@@ -129,6 +129,8 @@ export class Captura {
   private analizadorLargo: AnalyserNode | null = null;
   private bufferLargo: Float32Array<ArrayBuffer> | null = null;
   private monitor: GainNode | null = null;
+  private analizadorSalida: AnalyserNode | null = null;
+  private bufferSalida: Float32Array<ArrayBuffer> | null = null;
   private buffer: Float32Array<ArrayBuffer> | null = null;
   readonly compuerta = new Compuerta();
   estado: EstadoProcesado = { sinProcesar: true, activos: [] };
@@ -162,6 +164,12 @@ export class Captura {
     monitor.gain.value = 0;
     fuente.connect(monitor);
     monitor.connect(contexto.destination);
+    // Un tercer analizador mide lo que efectivamente sale hacia la salida (sirve para saber si el problema es de la entrada o de la salida).
+    const salida = contexto.createAnalyser();
+    salida.fftSize = 2048;
+    monitor.connect(salida);
+    this.analizadorSalida = salida;
+    this.bufferSalida = new Float32Array(salida.fftSize);
     this.monitor = monitor;
     this.bufferLargo = new Float32Array(WINDOW);
     this.flujo = flujo;
@@ -173,7 +181,36 @@ export class Captura {
   /** Prende o apaga el paso directo de la entrada a la salida; `volumen` va de 0 a 1. */
   escucharme(activo: boolean, volumen: number): void {
     if (!this.monitor) return;
+    // Safari solo deja sonar un contexto de audio que se activó con un toque del usuario: se pide acá, que viene de un clic.
+    if (activo && this.contexto?.state !== "running") void this.contexto?.resume();
     this.monitor.gain.value = activo ? Math.min(1, Math.max(0, volumen)) : 0;
+  }
+
+  /** Estado del audio del navegador («running» = andando; «suspended» = frenado y no suena nada). */
+  get estadoAudio(): string {
+    return this.contexto?.state ?? "sin audio";
+  }
+
+  /** Nivel (dB) de lo que sale por el paso directo, ya con el volumen aplicado. */
+  nivelSalidaDb(): number {
+    if (!this.analizadorSalida || !this.bufferSalida) return DB_MIN;
+    this.analizadorSalida.getFloatTimeDomainData(this.bufferSalida);
+    return nivelDeBloque(this.bufferSalida).rms;
+  }
+
+  /** Un pitido corto por la misma salida, para probar que el navegador puede sonar. */
+  async pitido(): Promise<void> {
+    const c = this.contexto;
+    if (!c) return;
+    await c.resume();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.frequency.value = 440;
+    g.gain.value = 0.15;
+    osc.connect(g);
+    g.connect(c.destination);
+    osc.start();
+    osc.stop(c.currentTime + 0.4);
   }
 
   /** Demora estimada del paso directo (entrada → salida), en milisegundos. */
@@ -216,6 +253,8 @@ export class Captura {
     this.analizadorLargo = null;
     this.bufferLargo = null;
     this.monitor = null;
+    this.analizadorSalida = null;
+    this.bufferSalida = null;
     this.buffer = null;
   }
 }

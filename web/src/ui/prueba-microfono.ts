@@ -96,6 +96,9 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   const bEscucharme = el("button", "mic-escucharme", "Escucharme: apagado");
   bEscucharme.type = "button";
   bEscucharme.setAttribute("aria-pressed", "false");
+  const bPitido = el("button", "mic-pitido", "Probar la salida (pitido)");
+  bPitido.type = "button";
+  bPitido.addEventListener("click", () => void captura.pitido());
   const etVolumen = el("label", "mic-etiqueta");
   const textoVolumen = el("span");
   const deslizadorVolumen = el("input");
@@ -104,14 +107,17 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   deslizadorVolumen.max = "100";
   deslizadorVolumen.step = "1";
   etVolumen.append(textoVolumen, deslizadorVolumen);
+  const estadoSalida = el("p", "mic-ayuda");
   const avisoEscucharme = el("p", "mic-ayuda");
-  avisoEscucharme.textContent = "Usá auriculares: con parlantes y el micrófono de la Mac el sonido vuelve a entrar y hace un pitido. Empezá con el volumen bajo.";
+  avisoEscucharme.textContent =
+    "Si la entrada es un cable (el Casio), podés usar los parlantes sin problema. Si la entrada es el micrófono de la Mac, usá auriculares: si no, el sonido vuelve a entrar y hace un pitido. Empezá con el volumen bajo.";
   let escuchando = false;
   const pintarEscucharme = (): void => {
     bEscucharme.textContent = escuchando ? "Escucharme: prendido" : "Escucharme: apagado";
     bEscucharme.setAttribute("aria-pressed", String(escuchando));
     bEscucharme.classList.toggle("on", escuchando);
     textoVolumen.textContent = `Volumen de «Escucharme»: ${Math.round(ajustes.volumen * 100)}%${escuchando ? ` · demora estimada ${captura.demoraMs} ms` : ""}`;
+    if (!escuchando) estadoSalida.textContent = "";
     deslizadorVolumen.value = String(Math.round(ajustes.volumen * 100));
     captura.escucharme(escuchando, ajustes.volumen);
   };
@@ -146,7 +152,7 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
   bReintentar.type = "button";
   bReintentar.hidden = true;
 
-  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, bEscucharme, etVolumen, avisoEscucharme, etNota, luzNota, detalleNota, estado, error, bReintentar);
+  caja.append(cabecera, etEntrada, medidor, escala, lectura, luz, etUmbral, ayuda, bEscucharme, bPitido, etVolumen, estadoSalida, avisoEscucharme, etNota, luzNota, detalleNota, estado, error, bReintentar);
   fondo.appendChild(caja);
   raiz.appendChild(fondo);
 
@@ -212,6 +218,10 @@ export function abrirPruebaMicrofono(raiz: HTMLElement, almacen: Storage | null)
       luz.textContent = m.abierta ? "Sonido" : "Silencio";
       luz.classList.toggle("on", m.abierta);
       detectarNota(t, m.abierta);
+      if (escuchando) {
+        const sale = captura.nivelSalidaDb();
+        estadoSalida.textContent = `Audio del navegador: ${captura.estadoAudio} · sale hacia la salida: ${sale <= DB_MIN ? "nada" : `${sale.toFixed(0)} dB`}`;
+      }
     }
     cuadro = requestAnimationFrame(bucle);
   };
