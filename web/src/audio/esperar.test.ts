@@ -162,3 +162,28 @@ describe("armónicos (PIA-99)", () => {
     });
   });
 });
+
+describe.skipIf(tomas.length === 0)("nota repetida (PIA-101)", () => {
+  const mezcla = (partes: Array<[string, number]>, seg = 5): Float32Array => {
+    const x = new Float32Array(RATE * seg);
+    for (const [id, t] of partes) {
+      const w = leerWav(id);
+      const o = Math.round(t * RATE);
+      for (let i = 0; i < w.length && o + i < x.length; i++) x[o + i] = (x[o + i] ?? 0) + (w[i] ?? 0);
+    }
+    return x;
+  };
+  const dos: Grupo[] = [{ tick: 0, midis: [67] }, { tick: 480, midis: [67] }];
+
+  for (const criterio of ["mayoria", "exacto"] as const) {
+    for (const separacion of [0.6, 0.9, 1.5]) {
+      it(`Sol4 tocado dos veces con ${separacion} s de diferencia cuenta las dos (${criterio})`, () => {
+        const x = mezcla([["nota-sol4", 0.3], ["nota-sol4", 0.3 + separacion]]);
+        expect(tocar(x, dos, criterio).length).toBe(2);
+      });
+    }
+    it(`un solo Sol4 que suena largo no cuenta por dos (${criterio})`, () => {
+      expect(tocar(mezcla([["nota-sol4", 0.3]]), dos, criterio).length).toBe(1);
+    });
+  }
+});

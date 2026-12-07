@@ -43,6 +43,9 @@ export const ATAQUE_PUNTAJE = 0.8;
  * (dura unos 190 ms) y haría subir esas notas: se espera este tiempo (ms) antes de creer en un ataque nuevo.
  */
 export const REFRACTARIO_MS = 260;
+/** Una nota repetida cuenta como golpe nuevo si el volumen general sube al menos esto (dB) respecto de los últimos análisis. */
+export const SUBIDA_VOLUMEN_DB = 6;
+const HISTORIA_VOLUMEN = 3;
 /** Igual, si la nota esperada coincide con un armónico de la que se acaba de tocar. */
 export const REFRACTARIO_ECO_MS = 420;
 /** Cuántos análisis hacia atrás se mira para saber «lo que venía». */
@@ -68,6 +71,8 @@ export class Esperador {
   /** Hora (ms) del ataque que hizo avanzar la última vez. */
   ataqueDelAcierto = Number.NEGATIVE_INFINITY;
   private desde = Number.NEGATIVE_INFINITY;
+  /** Los últimos volúmenes generales (dB), para notar un golpe aunque la misma nota siga sonando. */
+  private volumenes: number[] = [];
   /** Hasta qué hora (ms) no se acepta un golpe nuevo: después de acertar, el golpe anterior todavía está entrando en la ventana de análisis. */
   private bloqueadoHasta = Number.NEGATIVE_INFINITY;
 
@@ -110,6 +115,7 @@ export class Esperador {
     this.ultimoAtaque = Number.NEGATIVE_INFINITY;
     this.desde = Number.NEGATIVE_INFINITY;
     this.bloqueadoHasta = Number.NEGATIVE_INFINITY;
+    this.volumenes = [];
   }
 
   /** Procesa un análisis. Devuelve true si se tocó el grupo esperado y ya se pasó al siguiente. */
@@ -117,9 +123,14 @@ export class Esperador {
     const grupo = this.actual;
     if (!grupo) return false;
     if (this.desde === Number.NEGATIVE_INFINITY) this.desde = m.t;
+    const subidaDeVolumen = this.volumenes.length > 0 ? m.rmsDb - Math.min(...this.volumenes) : 0;
+    this.volumenes = [...this.volumenes, m.rmsDb].slice(-HISTORIA_VOLUMEN);
     if (!m.espectro || !m.abierta) return false;
     // Un ataque es una subida del puntaje de alguna nota esperada (así el ataque de otra nota, o una nota que sigue sonando, no cuentan).
-    if (this.huboAtaque(m.espectro, grupo.midis) && m.t >= this.bloqueadoHasta) this.ultimoAtaque = m.t;
+    // Si la nota se repite, la anterior sigue sonando y casi no «sube» al volver a tocarla: ahí se mira el volumen general.
+    const repetida = (this.grupos[this.i - 1]?.midis ?? []).some((x) => grupo.midis.includes(x));
+    const golpeDeNota = this.huboAtaque(m.espectro, grupo.midis);
+    if ((golpeDeNota || (repetida && subidaDeVolumen >= SUBIDA_VOLUMEN_DB)) && m.t >= this.bloqueadoHasta) this.ultimoAtaque = m.t;
 
     const r = m.espectro.detectarConjunto(grupo.midis);
     // En «exacto» se descartan como «de más» las notas del grupo anterior, que pueden seguir sonando.
