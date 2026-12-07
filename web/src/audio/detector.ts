@@ -189,6 +189,11 @@ export class Espectro {
     private readonly base: number,
   ) {}
 
+  /** Cuánto sobresale del ruido de fondo la energía en `frecuencia`, en dB (puede ser negativo). Lo usa la calibración. */
+  nivelDb(frecuencia: number): number {
+    return 20 * Math.log10(Math.max(this.banda(frecuencia), 1e-12) / this.base);
+  }
+
   private banda(frecuencia: number): number {
     const lo = Math.max(0, Math.trunc((frecuencia * 2 ** (-TOLERANCE_CENTS / 1200)) / this.hzPorBin));
     const hi = Math.min(this.magnitud.length - 1, Math.trunc((frecuencia * 2 ** (TOLERANCE_CENTS / 1200)) / this.hzPorBin));

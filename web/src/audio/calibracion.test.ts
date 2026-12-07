@@ -1,0 +1,61 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { analizar, HOP, WINDOW } from "./detector";
+import { ARMONICOS_CALIBRADOS, calibracionVacia, CUADROS_POR_NOTA, cuadroMsDe, GrabadorDeNota, guardarCalibracion, leerCalibracion } from "./calibracion";
+
+const RATE = 44100;
+const BANCO = join(dirname(fileURLToPath(import.meta.url)), "../../../app/src/test/resources/audios/acustico");
+const hay = existsSync(join(BANCO, "nota-do3.wav"));
+function leerWav(id: string): Float32Array {
+  const b = readFileSync(join(BANCO, `${id}.wav`));
+  return Float32Array.from({ length: b.readUInt32LE(40) / 2 }, (_, i) => b.readInt16LE(44 + 2 * i) / 32768);
+}
+function rmsDb(x: Float32Array, fin: number): number {
+  let s = 0;
+  for (let i = fin - 2048; i < fin; i++) s += (x[i] ?? 0) ** 2;
+  return 20 * Math.log10(Math.sqrt(s / 2048) + 1e-9);
+}
+function grabar(x: Float32Array, midi: number): GrabadorDeNota {
+  const g = new GrabadorDeNota(midi, cuadroMsDe(RATE));
+  for (let fin = WINDOW; fin <= x.length; fin += HOP) g.actualizar(analizar(x.subarray(fin - WINDOW, fin), RATE), rmsDb(x, fin) >= -50);
+  return g;
+}
+
+describe("calibración: guardado", () => {
+  it("lo que se guarda se vuelve a leer igual", () => {
+    const c = calibracionVacia();
+    c.notas["48"] = { midi: 48, cuadroMs: 46.4, niveles: [[10.04, 20], [8, 9.5]] };
+    let guardado = "";
+    expect(guardarCalibracion({ setItem: (_k, v) => void (guardado = v) }, c)).toBe(true);
+    expect(leerCalibracion(guardado).notas["48"]?.niveles).toEqual([[10, 20], [8, 9.5]]);
+  });
+  it("datos rotos o ausentes dan una calibración vacía", () => {
+    for (const t of [null, "", "no es json", '{"version":2}', '{"version":1,"notas":3}']) expect(Object.keys(leerCalibracion(t).notas)).toEqual([]);
+  });
+  it("sin almacenamiento avisa que no guardó", () => {
+    expect(guardarCalibracion(null, calibracionVacia())).toBe(false);
+  });
+});
+
+describe.skipIf(!hay)("calibración: grabar una nota", () => {
+  it("el Do3 de una grabación queda grabado con todos sus cuadros y armónicos", () => {
+    const g = grabar(leerWav("nota-do3"), 48);
+    expect(g.estado).toBe("lista");
+    const p = g.perfil();
+    expect(p?.niveles.length).toBe(CUADROS_POR_NOTA);
+    expect(p?.niveles.every((f) => f.length === ARMONICOS_CALIBRADOS)).toBe(true);
+  });
+  it("si suena otra nota, no graba nada", () => {
+    const g = grabar(leerWav("nota-sol4"), 48);
+    expect(g.estado).not.toBe("lista");
+    expect(g.perfil()).toBeNull();
+  });
+  it("el Do2 grave, que titila en el detector, también se graba", () => {
+    expect(grabar(leerWav("nota-do2"), 36).estado).toBe("lista");
+  });
+  it("con silencio, no graba", () => {
+    expect(grabar(new Float32Array(RATE * 3), 48).estado).toBe("esperando");
+  });
+});

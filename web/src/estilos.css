@@ -793,3 +793,10 @@ body {
 .mic-pitido {
   align-self: flex-start;
 }
+
+/* Calibrar teclado (PIA-104) */
+.calib-nota {
+  font: 400 72px/1 var(--ab);
+  text-align: center;
+  padding: 8px 0;
+}

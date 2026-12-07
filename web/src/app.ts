@@ -1,4 +1,5 @@
 import { abrirPruebaMicrofono } from "./ui/prueba-microfono";
+import { abrirCalibracion } from "./ui/calibrar";
 import { EntradaCompartida } from "./audio/entrada-compartida";
 import { mensajeDeError } from "./audio/entrada";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
@@ -94,6 +95,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const bExportar = itemMenu("Exportar todo (partituras y ajustes)");
   const bImportar = itemMenu("Importar respaldo…");
   const bMicrofono = itemMenu("Probar micrófono…");
+  const bCalibrar = itemMenu("Calibrar teclado…");
   const bBorrar = itemMenu("Borrar esta partitura");
   const bInstalar = itemMenu("Instalar la app");
   bInstalar.hidden = true;
@@ -104,7 +106,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   entradaRespaldo.type = "file";
   entradaRespaldo.accept = ".json,application/json";
   entradaRespaldo.hidden = true;
-  masPanel.append(bExportar, bImportar, bMicrofono, bBorrar, bInstalar, ayudaInstalar, entradaRespaldo);
+  masPanel.append(bExportar, bImportar, bMicrofono, bCalibrar, bBorrar, bInstalar, ayudaInstalar, entradaRespaldo);
   mas.append(masResumen, masPanel);
   barra.append(titulo, lista, abrir, mas, copiar, entrada);
 
@@ -474,6 +476,11 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     cerrarMas();
     repro.pause();
     abrirPruebaMicrofono(raiz, almacenLocal, micro);
+  });
+  bCalibrar.addEventListener("click", () => {
+    cerrarMas();
+    repro.pause();
+    abrirCalibracion(raiz, almacenLocal, micro, (t) => avisar(t, true));
   });
   // Instalar (Chrome y Edge ofrecen el aviso; Safari se hace desde su menú).
   let ofertaInstalar: (Event & { prompt(): Promise<unknown> }) | null = null;
