@@ -60,7 +60,6 @@ export class Controles {
   private readonly fader: Fader;
   private readonly checks = new Map<keyof Ajustes, HTMLButtonElement>();
   private baseBpm = 120;
-  private enEspera = false;
   private textoContador = "";
   private cargando: string | null = null;
 
@@ -271,7 +270,7 @@ export class Controles {
 
   setPlaying(sonando: boolean): void {
     this.bPlay.innerHTML = sonando ? ICONOS.pausa : ICONOS.play;
-    this.bPlay.title = this.bPlay.ariaLabel = this.enEspera ? "Tocar esta nota y pasar a la que sigue" : sonando ? "Pausa" : "Play";
+    this.bPlay.title = this.bPlay.ariaLabel = sonando ? "Pausa" : "Play";
     this.bPlay.setAttribute("aria-pressed", String(sonando));
   }
 
@@ -299,8 +298,6 @@ export class Controles {
     this.puntito.classList.toggle("oye", escuchando && oye);
     this.cartel.hidden = !prendido;
     this.cartel.textContent = texto;
-    this.enEspera = prendido;
-    this.setPlaying(this.bPlay.getAttribute("aria-pressed") === "true");
   }
 
   /** Número de la cuenta previa (0 = oculto). */
