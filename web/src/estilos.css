@@ -396,41 +396,6 @@ body {
 
 /* ---------- Modo «Esperar» (PIA-33) ---------- */
 
-.ctl-esperar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: auto;
-  padding: 0 14px;
-  font: 400 16px var(--ab);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.ctl-esperar.on {
-  color: #000;
-  background: #d9c2ff;
-  border-color: #d9c2ff;
-}
-
-.puntito {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-}
-
-.puntito.on {
-  background: #d02020;
-  border-color: #d02020;
-}
-
-.puntito.oye {
-  box-shadow: 0 0 0 4px rgba(208, 32, 32, 0.45);
-}
-
 .cartel-espera {
   position: absolute;
   top: 10px;

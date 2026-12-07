@@ -203,7 +203,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
     micro.soltar();
     if (!repro.esperando) micro.fijarMonitor(false, almacenLocal);
   };
-  repro.onEspera = () => controles.setEspera(repro.esperando, repro.textoEspera, repro.escuchando, repro.oyeSonido);
+  repro.onEspera = () => controles.setEspera(repro.esperando, repro.textoEspera);
   // Cada cuadro: contador, línea de progreso y cuenta previa.
   vista.onPaint = () => {
     if (!layoutActual) return;
