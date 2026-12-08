@@ -201,3 +201,77 @@ export class GrabadorDeNota {
 
 /** Cuánto dura un cuadro (ms) para una frecuencia de muestreo. */
 export const cuadroMsDe = (rate: number): number => (HOP / rate) * 1000;
+
+// ---- Usar la calibración para distinguir una nota aguda de un armónico de otra más grave (PIA-102 / PIA-104) ----
+
+/** Cuántos dB tiene que superar una nota esperada a lo que le aportaría una nota más grave que está sonando, para contar como tocada. */
+export const UMBRAL_ARMONICO_DB = 6;
+/** Para la octava (el 2.º armónico) alcanza con menos: el Casio la trae casi tan fuerte como la fundamental. */
+export const UMBRAL_OCTAVA_DB = 3;
+/** Nivel mínimo (dB sobre el ruido) de la fundamental de una nota grave para decir que está sonando. */
+export const NIVEL_SONANDO_DB = 25;
+/** Si el espectro de la nota grave no se parece a ningún momento de su perfil (error medio en dB), no se confía en el ajuste. */
+const ERROR_MAXIMO_DB = 12;
+
+/** Número de armónico de `grave` sobre el que cae `aguda` (2 a 12), o null si no cae sobre ninguno. */
+export function armonicoDe(grave: number, aguda: number): number | null {
+  const d = aguda - grave;
+  for (let k = 2; k <= ARMONICOS_CALIBRADOS; k++) if (Math.abs(12 * Math.log2(k) - d) <= 0.45) return k;
+  return null;
+}
+
+/** Niveles (dB) de los primeros armónicos de una nota en el espectro actual. */
+export function nivelesVivos(espectro: Espectro, midi: number): number[] {
+  return Array.from({ length: ARMONICOS_CALIBRADOS }, (_, i) => espectro.nivelDb(hzDeMidi(midi) * (i + 1)));
+}
+
+/**
+ * Cuánto aporta una nota grave (la del perfil) al armónico `k` de lo que se oye ahora. Ajusta en qué momento de su sonido
+ * está y a qué volumen suena con los armónicos que no se mezclan con otras notas (`usar`, números de armónico), y devuelve el
+ * nivel predicho (dB) en el armónico `k`. Devuelve null si no se parece lo bastante a su perfil.
+ */
+export function aportePredicho(perfil: PerfilNota, vivos: readonly number[], k: number, usar: readonly number[]): number | null {
+  let mejor: { error: number; predicho: number } | null = null;
+  for (let t = 1; t < perfil.niveles.length; t++) {
+    const fila = perfil.niveles[t] as number[];
+    const dif = usar.map((j) => (vivos[j - 1] as number) - (fila[j - 1] as number));
+    const escala = dif.reduce((a, b) => a + b, 0) / dif.length;
+    const error = dif.reduce((a, b) => a + Math.abs(b - escala), 0) / dif.length;
+    if (!mejor || error < mejor.error) mejor = { error, predicho: (fila[k - 1] as number) + escala };
+  }
+  return mejor && mejor.error <= ERROR_MAXIMO_DB ? mejor.predicho : null;
+}
+
+/**
+ * Dado lo que suena ahora, ¿se explica el nivel de `aguda` solo con el aporte de `grave`? true = no se puede afirmar que
+ * `aguda` se tocó. `vivosGrave`: niveles de la grave; `nivelAguda`: nivel de la aguda en su propia frecuencia; `otrasEsperadas`:
+ * las demás notas pedidas (sus armónicos se mezclan con los de la grave y no sirven para ajustar).
+ */
+export function loExplicaLaGrave(perfil: PerfilNota, grave: number, aguda: number, vivosGrave: readonly number[], nivelAguda: number, otrasEsperadas: readonly number[]): boolean {
+  const k = armonicoDe(grave, aguda);
+  if (k === null || (vivosGrave[0] as number) < NIVEL_SONANDO_DB) return false;
+  const usar = [1, 2, 3].filter((j) => j !== k && !otrasEsperadas.some((o) => armonicoDe(grave, o) === j));
+  if (!usar.includes(1)) usar.unshift(1);
+  const predicho = aportePredicho(perfil, vivosGrave, k, usar);
+  if (predicho === null) return false;
+  return nivelAguda < predicho + (k === 2 ? UMBRAL_OCTAVA_DB : UMBRAL_ARMONICO_DB);
+}
+
+/**
+ * Corrige el «suena» de un grupo de notas esperadas: una nota que suena no cuenta si alcanza con lo que aporta, como armónico,
+ * alguna nota más grave calibrada que se está oyendo (esperada o no).
+ */
+export function refinarGrupo(espectro: Espectro, midis: readonly number[], suenan: readonly boolean[], cal: Calibracion): boolean[] {
+  const graves = Object.values(cal.notas);
+  if (graves.length === 0) return [...suenan];
+  return midis.map((e, i) => {
+    if (!suenan[i]) return false;
+    const nivelAguda = espectro.nivelDb(hzDeMidi(e));
+    for (const perfil of graves) {
+      if (perfil.midi >= e || armonicoDe(perfil.midi, e) === null) continue;
+      const otras = midis.filter((x) => x !== e);
+      if (loExplicaLaGrave(perfil, perfil.midi, e, nivelesVivos(espectro, perfil.midi), nivelAguda, otras)) return false;
+    }
+    return true;
+  });
+}

@@ -29,7 +29,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase?: string, texto
 }
 
 /** Abre la pantalla sobre `raiz`. Devuelve una función que la cierra. */
-export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, compartida: EntradaCompartida, avisar: (texto: string) => void): () => void {
+export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, compartida: EntradaCompartida, avisar: (texto: string) => void, alCerrar?: () => void): () => void {
   const captura = compartida.captura;
   let calibracion: Calibracion = leerCalibracion(almacen?.getItem(CLAVE_CALIBRACION) ?? null);
   const notas: number[] = [];
@@ -143,6 +143,7 @@ export function abrirCalibracion(raiz: HTMLElement, almacen: Storage | null, com
     compartida.reaplicarMonitor(almacen); // «Escucharme» vuelve a como estaba
     document.removeEventListener("keydown", alTeclear, true);
     fondo.remove();
+    alCerrar?.();
   };
   const alTeclear = (e: KeyboardEvent): void => {
     if (e.key === "Escape") cerrar();

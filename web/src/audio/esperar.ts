@@ -6,6 +6,7 @@
  */
 import type { Hand, Note, Score } from "../score/model";
 import { analizar, type Criterio, type Espectro, SeguidorDeConjunto } from "./detector";
+import { type Calibracion, refinarGrupo } from "./calibracion";
 
 /** Lo que hay que tocar al mismo tiempo: todas las notas que empiezan en ese instante. */
 export interface Grupo {
@@ -80,6 +81,8 @@ export class Esperador {
     readonly grupos: readonly Grupo[],
     readonly criterio: Criterio = "mayoria",
     indice = 0,
+    /** La calibración del teclado (PIA-104): con ella se distingue una nota aguda de un armónico de una grave que suena. */
+    private readonly calibracion: Calibracion | null = null,
   ) {
     this.i = Math.max(0, Math.min(indice, grupos.length));
     this.seguidor = this.nuevoSeguidor();
@@ -133,6 +136,10 @@ export class Esperador {
     if ((golpeDeNota || (repetida && subidaDeVolumen >= SUBIDA_VOLUMEN_DB)) && m.t >= this.bloqueadoHasta) this.ultimoAtaque = m.t;
 
     const r = m.espectro.detectarConjunto(grupo.midis);
+    if (this.calibracion) {
+      r.suenan = refinarGrupo(m.espectro, grupo.midis, r.suenan, this.calibracion);
+      r.cuantas = r.suenan.filter(Boolean).length;
+    }
     // En «exacto» se descartan como «de más» las notas del grupo anterior, que pueden seguir sonando.
     const anterior = new Set(this.grupos[this.i - 1]?.midis ?? []);
     // Si la nota se repite (todo lo que se pide ya sonaba en el grupo anterior), se mira siempre que no suene otra: si no, el

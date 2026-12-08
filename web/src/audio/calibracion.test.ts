@@ -90,3 +90,46 @@ describe.skipIf(!hay)("calibración: solo acepta la nota pedida (con el banco re
     expect(grabar(corto, 48).perfil()).toBeNull();
   });
 });
+
+// ---- Con la calibración real del Casio CA-100 de Fede (11 notas) ----
+import cal from "./fixtures/calibracion-casio.json";
+import { armonicoDe, loExplicaLaGrave, type Calibracion } from "./calibracion";
+
+describe("calibración: distinguir una nota aguda de un armónico de una grave", () => {
+  const c = cal as unknown as Calibracion;
+  const sumaDb = (a: number, b: number): number => 10 * Math.log10(10 ** (a / 10) + 10 ** (b / 10));
+  const arranque = (f: number[][]): number => f.findIndex((x) => (x[0] as number) > 30);
+  const pares: Array<[number, number]> = [[48, 72], [48, 76], [52, 76], [36, 60], [48, 67], [43, 67], [36, 55]];
+
+  it("reconoce sobre qué armónico cae cada nota", () => {
+    expect(armonicoDe(48, 72)).toBe(4);
+    expect(armonicoDe(48, 76)).toBe(5);
+    expect(armonicoDe(48, 60)).toBe(2);
+    expect(armonicoDe(48, 64)).toBeNull();
+    expect(armonicoDe(72, 48)).toBeNull();
+  });
+
+  for (const [g, a] of pares) {
+    for (const escala of [-6, 0, 6]) {
+      it(`${g} solo: el ${a} se explica por sus armónicos (volumen ${escala >= 0 ? "+" : ""}${escala} dB)`, () => {
+        const P = (c.notas[String(g)] as { niveles: number[][] }).niveles;
+        const k = armonicoDe(g, a) as number;
+        for (const dt of [3, 8, 15, 25]) {
+          const fila = (P[arranque(P) + dt] as number[]).map((n) => n + escala);
+          expect(loExplicaLaGrave(c.notas[String(g)] as never, g, a, fila, fila[k - 1] as number, [])).toBe(true);
+        }
+      });
+      it(`${g} + ${a} juntos: el ${a} se oye de verdad (volumen ${escala >= 0 ? "+" : ""}${escala} dB)`, () => {
+        const P = (c.notas[String(g)] as { niveles: number[][] }).niveles;
+        const E = (c.notas[String(a)] as { niveles: number[][] }).niveles;
+        const k = armonicoDe(g, a) as number;
+        for (const dt of [3, 8, 15]) {
+          const fila = (P[arranque(P) + dt] as number[]).map((n) => n + escala);
+          const propia = (E[arranque(E) + dt] as number[])[0] as number;
+          const nivel = sumaDb(fila[k - 1] as number, propia + escala);
+          expect(loExplicaLaGrave(c.notas[String(g)] as never, g, a, fila, nivel, [a]), `dt ${dt}`).toBe(false);
+        }
+      });
+    }
+  }
+});

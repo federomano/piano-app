@@ -7,6 +7,7 @@ import { type Measure, measures as scoreMeasures } from "./score/tools";
 import { TempoMap } from "./score/layout/tempo-map";
 import { analizar, nombreDeNota } from "./audio/detector";
 import type { Captura } from "./audio/entrada";
+import type { Calibracion } from "./audio/calibracion";
 import { Esperador, gruposEsperados, indiceDesde } from "./audio/esperar";
 import { Juego, LATENCIA_MS, TOLERANCIA_TICKS, textoResultado } from "./audio/juego";
 import type { Medida } from "./audio/esperar";
@@ -52,6 +53,8 @@ export class Reproductor {
   /** Se llama cuando cambia lo que muestra el modo «Esperar» (el cartel o el puntito del micrófono). */
   onEspera: (() => void) | null = null;
   /** Modo juego (PIA-98): pide el micrófono al dar play (null = no se pudo: se toca sin juego) y lo suelta al parar. */
+  /** La calibración del teclado (PIA-104), si la hay; la usan los jueces de notas que se creen de acá en más. */
+  calibracion: Calibracion | null = null;
   pedirEntrada: (() => Promise<Captura | null>) | null = null;
   soltarEntrada: (() => void) | null = null;
   /** Resultado al terminar la pieza (texto null = borrar el cartel). */
@@ -345,7 +348,7 @@ export class Reproductor {
     this.pause();
     this.descartarJuego();
     this.entrada = entrada;
-    this.esperador = new Esperador([], this.ajustes?.waitCriterion ?? "mayoria");
+    this.esperador = new Esperador([], this.ajustes?.waitCriterion ?? "mayoria", 0, this.calibracion);
     this.reconstruirEspera();
     this.relojEspera = window.setInterval(() => this.escuchar(), ESCUCHA_MS);
     this.onEspera?.();
@@ -377,7 +380,7 @@ export class Reproductor {
     const v = this.view.viewport;
     const tick = anterior.actual?.tick ?? (v && this.layout ? this.tickParado() : 0);
     const grupos = this.score ? gruposEsperados(this.score, { right: this.ajustes?.right ?? true, left: this.ajustes?.left ?? true }) : [];
-    this.esperador = new Esperador(grupos, this.ajustes?.waitCriterion ?? "mayoria", indiceDesde(grupos, tick));
+    this.esperador = new Esperador(grupos, this.ajustes?.waitCriterion ?? "mayoria", indiceDesde(grupos, tick), this.calibracion);
     this.irAlGrupo(false);
   }
 
@@ -562,7 +565,7 @@ export class Reproductor {
     const juego = this.juego;
     if (!juego) return;
     this.entradaJuego = captura;
-    this.juez = new Esperador(grupos, this.ajustes?.waitCriterion ?? "mayoria", juego.primerPendiente());
+    this.juez = new Esperador(grupos, this.ajustes?.waitCriterion ?? "mayoria", juego.primerPendiente(), this.calibracion);
     this.relojJuego = window.setInterval(() => this.escuchar(), ESCUCHA_MS);
   }
 

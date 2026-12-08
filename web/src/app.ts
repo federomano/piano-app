@@ -1,5 +1,6 @@
 import { abrirPruebaMicrofono } from "./ui/prueba-microfono";
 import { abrirCalibracion } from "./ui/calibrar";
+import { CLAVE_CALIBRACION, leerCalibracion } from "./audio/calibracion";
 import { EntradaCompartida } from "./audio/entrada-compartida";
 import { mensajeDeError } from "./audio/entrada";
 import { EJEMPLOS, EJEMPLO_INICIAL } from "./ejemplos";
@@ -145,6 +146,18 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   const micro = new EntradaCompartida();
   let microEnUso = false;
   repro.aplicar(ajustes.get());
+  // La calibración del teclado (PIA-104): si hay, el detector la usa para no confundir un armónico con la nota aguda.
+  const cargarCalibracion = (): void => {
+    let texto: string | null = null;
+    try {
+      texto = almacenLocal?.getItem(CLAVE_CALIBRACION) ?? null;
+    } catch {
+      /* sin almacenamiento */
+    }
+    const c = leerCalibracion(texto);
+    repro.calibracion = Object.keys(c.notas).length > 0 ? c : null;
+  };
+  cargarCalibracion();
   // «Escucharme» (PIA-103): mientras el ajuste esté prendido, el micrófono queda abierto y se oye lo que se toca, siempre,
   // con o sin «Esperar» y con o sin play.
   let microMonitor = false;
@@ -480,7 +493,7 @@ export function montar(raiz: HTMLElement): { vista: ScoreView; mostrar: (nombre:
   bCalibrar.addEventListener("click", () => {
     cerrarMas();
     repro.pause();
-    abrirCalibracion(raiz, almacenLocal, micro, (t) => avisar(t, true));
+    abrirCalibracion(raiz, almacenLocal, micro, (t) => avisar(t, true), cargarCalibracion);
   });
   // Instalar (Chrome y Edge ofrecen el aviso; Safari se hace desde su menú).
   let ofertaInstalar: (Event & { prompt(): Promise<unknown> }) | null = null;
