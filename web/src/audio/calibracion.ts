@@ -210,6 +210,8 @@ export const UMBRAL_ARMONICO_DB = 6;
 export const UMBRAL_OCTAVA_DB = 3;
 /** Nivel mínimo (dB sobre el ruido) de la fundamental de una nota grave para decir que está sonando. */
 export const NIVEL_SONANDO_DB = 25;
+/** Nivel mínimo de la fundamental de una nota calibrada para darla por tocada: lo que suena en sus armónicos y no en ella no es esa nota (el Do5 trae un Do3 «de mentira» en sus subarmónicos del detector). */
+export const NIVEL_FUNDAMENTAL_DB = 30;
 /** Si el espectro de la nota grave no se parece a ningún momento de su perfil (error medio en dB), no se confía en el ajuste. */
 const ERROR_MAXIMO_DB = 12;
 
@@ -267,6 +269,7 @@ export function refinarGrupo(espectro: Espectro, midis: readonly number[], suena
   return midis.map((e, i) => {
     if (!suenan[i]) return false;
     const nivelAguda = espectro.nivelDb(hzDeMidi(e));
+    if (cal.notas[String(e)] && nivelAguda < NIVEL_FUNDAMENTAL_DB) return false;
     for (const perfil of graves) {
       if (perfil.midi >= e || armonicoDe(perfil.midi, e) === null) continue;
       const otras = midis.filter((x) => x !== e);

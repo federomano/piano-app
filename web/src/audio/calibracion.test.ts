@@ -93,7 +93,8 @@ describe.skipIf(!hay)("calibración: solo acepta la nota pedida (con el banco re
 
 // ---- Con la calibración real del Casio CA-100 de Fede (11 notas) ----
 import cal from "./fixtures/calibracion-casio.json";
-import { armonicoDe, loExplicaLaGrave, type Calibracion } from "./calibracion";
+import { armonicoDe, loExplicaLaGrave, refinarGrupo, type Calibracion } from "./calibracion";
+import { hzDeMidi, type Espectro } from "./detector";
 
 describe("calibración: distinguir una nota aguda de un armónico de una grave", () => {
   const c = cal as unknown as Calibracion;
@@ -129,6 +130,48 @@ describe("calibración: distinguir una nota aguda de un armónico de una grave",
           const nivel = sumaDb(fila[k - 1] as number, propia + escala);
           expect(loExplicaLaGrave(c.notas[String(g)] as never, g, a, fila, nivel, [a]), `dt ${dt}`).toBe(false);
         }
+      });
+    }
+  }
+});
+
+describe("calibración: el detector con notas armadas desde la calibración real", () => {
+  const c = cal as unknown as Calibracion;
+  type Fila = number[];
+  const fila = (m: number, dt: number): Fila => {
+    const P = (c.notas[String(m)] as { niveles: number[][] }).niveles;
+    return P[Math.min(P.length - 1, arranque(P) + dt)] as Fila;
+  };
+  const arranque = (f: number[][]): number => f.findIndex((x) => (x[0] as number) > 30);
+  /** Un espectro falso: cada nota que suena aporta sus armónicos calibrados; el resto es ruido. */
+  const espectroDe = (suenan: number[], dt = 8): Espectro => {
+    const nivelDb = (f: number): number => {
+      let pot = 10 ** (5 / 10);
+      for (const q of suenan) {
+        const fl = fila(q, dt);
+        for (let k = 1; k <= fl.length; k++) if (Math.abs(12 * Math.log2(f / (hzDeMidi(q) * k))) < 0.35) pot += 10 ** ((fl[k - 1] as number) / 10);
+      }
+      return 10 * Math.log10(pot);
+    };
+    return { nivelDb } as unknown as Espectro;
+  };
+  const casos: Array<[string, number[], number[], boolean[]]> = [
+    ["Do3 solo", [48], [48, 72], [true, false]],
+    ["Do5 solo", [72], [48, 72], [false, true]],
+    ["Do3 + Do5", [48, 72], [48, 72], [true, true]],
+    ["Do3 solo, se pide Mi5", [48], [76], [false]],
+    ["Do5 solo, se pide Do3 + Mi5", [72], [48, 76], [false, false]],
+    ["Do3 + Mi5", [48, 76], [48, 76], [true, true]],
+    ["Do3 solo, se pide Do3", [48], [48], [true]],
+    ["Do2 + Do4", [36, 60], [36, 60], [true, true]],
+    ["Do2 solo, se pide Do2 + Do4", [36], [36, 60], [true, false]],
+    ["Sol4 solo, se pide Do3 + Sol4", [67], [48, 67], [false, true]],
+  ];
+  for (const dt of [4, 10, 20]) {
+    for (const [nombre, suenan, piden, esperado] of casos) {
+      it(`${nombre} (a ${dt} cuadros del ataque)`, () => {
+        // El detector crudo da por buenas las notas pedidas que traen su energía en los armónicos: acá se parte de «todas suenan».
+        expect(refinarGrupo(espectroDe(suenan, dt), piden, piden.map(() => true), c)).toEqual(esperado);
       });
     }
   }
